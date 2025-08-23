@@ -21,7 +21,7 @@ services:
         working_dir: /app
         environment:
             - DB_CONNECTION_STRING=postgresql://${DB_USER:-stepca_user}:${DB_PASSWORD:-stepca_password}@db:5432/${DB_NAME:-stepca_db}
-            - STEP_CA_URL=${STEP_CA_URL:-https://localhost:9000}
+            - STEP_CA_URL=${STEP_CA_URL:-https://localhost:443}
             - API_PORT=5000
             - LOG_LEVEL=${LOG_LEVEL:-INFO}
         ports:
