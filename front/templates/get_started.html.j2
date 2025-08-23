@@ -1,0 +1,179 @@
+{% extends "base.html.j2" %}
+
+{% block title %}Get Started - Step-CA WebUI{% endblock %}
+
+{% block content %}
+<div class="main-container">
+    <h1 class="main-header">Get Started with Step-CA</h1>
+    
+    <div class="main-container-content">
+        <!-- CA Status Section -->
+        <div class="ca-status-section">
+            <h2>Certificate Authority Status</h2>
+            <div id="ca-status-info">
+                <p>Loading CA status...</p>
+            </div>
+        </div>
+
+        <!-- Root Certificate Download -->
+        <div class="root-cert-section">
+            <h2>Root Certificate</h2>
+            <p>Download the CA root certificate to trust this Certificate Authority:</p>
+            <button id="download-root-btn" class="small-button">Download Root Certificate</button>
+            <textarea id="root-cert-display" readonly rows="10" style="width: 100%; margin-top: 10px; display: none;"></textarea>
+        </div>
+
+        <!-- Bootstrap Command -->
+        <div class="bootstrap-section">
+            <h2>Bootstrap Command</h2>
+            <p>Use this command to bootstrap step-ca on client machines:</p>
+            <div class="command-display">
+                <pre id="bootstrap-command">Loading...</pre>
+                <button id="copy-bootstrap-btn" class="small-button">Copy Command</button>
+            </div>
+        </div>
+
+        <!-- Quick Setup Guide -->
+        <div class="setup-guide-section">
+            <h2>Quick Setup Guide</h2>
+            <ol>
+                <li>Download and install the step CLI on your client machine</li>
+                <li>Run the bootstrap command above to configure your client</li>
+                <li>Use <code>step ca certificate</code> to request certificates</li>
+                <li>Set up automatic renewal with systemd or cron</li>
+            </ol>
+        </div>
+    </div>
+</div>
+
+<style>
+.ca-status-section, .root-cert-section, .bootstrap-section, .setup-guide-section {
+    margin-bottom: 30px;
+    padding: 20px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+}
+
+.command-display {
+    background-color: var(--color-bg-textfield);
+    padding: 15px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    margin: 10px 0;
+}
+
+.command-display pre {
+    margin: 0;
+    font-family: monospace;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.status-indicator {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    margin-right: 8px;
+}
+
+.status-running {
+    background-color: #4CAF50;
+}
+
+.status-stopped {
+    background-color: #f44336;
+}
+
+.ca-info-grid {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 10px;
+    margin: 15px 0;
+}
+
+.ca-info-label {
+    font-weight: bold;
+}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    loadCAStatus();
+    
+    document.getElementById('download-root-btn').addEventListener('click', downloadRootCert);
+    document.getElementById('copy-bootstrap-btn').addEventListener('click', copyBootstrapCommand);
+});
+
+async function loadCAStatus() {
+    try {
+        const response = await fetch('/api/ca/status');
+        const status = await response.json();
+        
+        const statusHtml = `
+            <div class="ca-info-grid">
+                <span class="ca-info-label">Status:</span>
+                <span><span class="status-indicator ${status.isRunning ? 'status-running' : 'status-stopped'}"></span>
+                ${status.isRunning ? 'Running' : 'Stopped'}</span>
+                
+                <span class="ca-info-label">Version:</span>
+                <span>${status.version}</span>
+                
+                <span class="ca-info-label">URL:</span>
+                <span>${status.url}</span>
+                
+                <span class="ca-info-label">Fingerprint:</span>
+                <span style="font-family: monospace; font-size: 0.9em;">${status.fingerprint}</span>
+            </div>
+        `;
+        
+        document.getElementById('ca-status-info').innerHTML = statusHtml;
+        document.getElementById('bootstrap-command').textContent = status.bootstrapCommand;
+        
+    } catch (error) {
+        document.getElementById('ca-status-info').innerHTML = '<p style="color: var(--color-red);">Failed to load CA status</p>';
+        console.error('Error loading CA status:', error);
+    }
+}
+
+async function downloadRootCert() {
+    try {
+        const response = await fetch('/api/ca/root');
+        const rootCert = await response.text();
+        
+        // Show certificate in textarea
+        document.getElementById('root-cert-display').value = rootCert;
+        document.getElementById('root-cert-display').style.display = 'block';
+        
+        // Create download link
+        const blob = new Blob([rootCert], { type: 'application/x-pem-file' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'step-ca-root.crt';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.URL.revokeObjectURL(url);
+        
+    } catch (error) {
+        alert('Failed to download root certificate');
+        console.error('Error downloading root certificate:', error);
+    }
+}
+
+function copyBootstrapCommand() {
+    const command = document.getElementById('bootstrap-command').textContent;
+    navigator.clipboard.writeText(command).then(() => {
+        const btn = document.getElementById('copy-bootstrap-btn');
+        const originalText = btn.textContent;
+        btn.textContent = 'Copied!';
+        setTimeout(() => {
+            btn.textContent = originalText;
+        }, 2000);
+    }).catch(err => {
+        console.error('Failed to copy command:', err);
+    });
+}
+</script>
+{% endblock %}

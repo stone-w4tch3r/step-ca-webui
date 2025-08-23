@@ -1,0 +1,302 @@
+{% extends "base.html.j2" %}
+
+{% block title %}ACME Integration - Step-CA WebUI{% endblock %}
+
+{% block content %}
+<div class="main-container">
+    <h1 class="main-header">ACME Integration</h1>
+    
+    <div class="main-container-content">
+        <!-- EAB Credentials Section -->
+        <div class="eab-section">
+            <h2>External Account Binding (EAB)</h2>
+            <p>Create EAB credentials for ACME clients that require account binding:</p>
+            
+            <div class="eab-form">
+                <label for="eab-description">Description (optional):</label>
+                <input type="text" id="eab-description" placeholder="e.g., Production web server">
+                <button id="create-eab-btn" class="small-button">Create EAB Credentials</button>
+            </div>
+            
+            <div id="eab-result" style="display: none;">
+                <h3>EAB Credentials Created</h3>
+                <div class="credential-display">
+                    <div class="credential-item">
+                        <label>Key ID (KID):</label>
+                        <input type="text" id="eab-kid" readonly>
+                        <button onclick="copyToClipboard('eab-kid')" class="small-button">Copy</button>
+                    </div>
+                    <div class="credential-item">
+                        <label>HMAC Key:</label>
+                        <input type="text" id="eab-hmac" readonly>
+                        <button onclick="copyToClipboard('eab-hmac')" class="small-button">Copy</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Client Configuration Section -->
+        <div class="client-config-section">
+            <h2>ACME Client Configurations</h2>
+            <p>Ready-to-use configurations for popular ACME clients:</p>
+            
+            <div class="config-tabs">
+                <button class="tab-button active" onclick="showConfig('certbot')">Certbot</button>
+                <button class="tab-button" onclick="showConfig('caddy')">Caddy</button>
+                <button class="tab-button" onclick="showConfig('traefik')">Traefik</button>
+                <button class="tab-button" onclick="showConfig('k8s')">Kubernetes cert-manager</button>
+            </div>
+            
+            <div id="config-content">
+                <div id="config-certbot" class="config-panel active">
+                    <h3>Certbot Configuration</h3>
+                    <div class="command-display">
+                        <pre id="certbot-config">Loading...</pre>
+                        <button onclick="copyConfig('certbot-config')" class="small-button">Copy Command</button>
+                    </div>
+                </div>
+                
+                <div id="config-caddy" class="config-panel">
+                    <h3>Caddy Configuration</h3>
+                    <div class="command-display">
+                        <pre id="caddy-config">Loading...</pre>
+                        <button onclick="copyConfig('caddy-config')" class="small-button">Copy Config</button>
+                    </div>
+                </div>
+                
+                <div id="config-traefik" class="config-panel">
+                    <h3>Traefik Configuration</h3>
+                    <div class="command-display">
+                        <pre id="traefik-config">Loading...</pre>
+                        <button onclick="copyConfig('traefik-config')" class="small-button">Copy Config</button>
+                    </div>
+                </div>
+                
+                <div id="config-k8s" class="config-panel">
+                    <h3>Kubernetes cert-manager Configuration</h3>
+                    <div class="command-display">
+                        <pre id="k8s-config">Loading...</pre>
+                        <button onclick="copyConfig('k8s-config')" class="small-button">Copy YAML</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ACME Directory Info -->
+        <div class="acme-info-section">
+            <h2>ACME Directory Information</h2>
+            <div class="info-grid">
+                <span class="info-label">ACME Directory URL:</span>
+                <span id="acme-directory-url">https://localhost:9000/acme/acme/directory</span>
+                
+                <span class="info-label">Supported Challenges:</span>
+                <span>HTTP-01, DNS-01, TLS-ALPN-01</span>
+                
+                <span class="info-label">Account Registration:</span>
+                <span>Automatic with EAB credentials</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.eab-section, .client-config-section, .acme-info-section {
+    margin-bottom: 30px;
+    padding: 20px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+}
+
+.eab-form {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin: 15px 0;
+    flex-wrap: wrap;
+}
+
+.eab-form input {
+    min-width: 200px;
+    flex: 1;
+}
+
+.credential-display {
+    background-color: var(--color-bg-textfield);
+    padding: 15px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    margin: 15px 0;
+}
+
+.credential-item {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin: 10px 0;
+}
+
+.credential-item label {
+    min-width: 100px;
+    font-weight: bold;
+}
+
+.credential-item input {
+    flex: 1;
+    font-family: monospace;
+    font-size: 0.9em;
+}
+
+.config-tabs {
+    display: flex;
+    gap: 5px;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+}
+
+.tab-button {
+    padding: 10px 20px;
+    border: 1px solid var(--color-border);
+    background-color: var(--color-bg);
+    color: var(--color-text-main);
+    cursor: pointer;
+    border-radius: 5px 5px 0 0;
+}
+
+.tab-button.active {
+    background-color: var(--color-red);
+    color: var(--color-text-contrast);
+}
+
+.config-panel {
+    display: none;
+}
+
+.config-panel.active {
+    display: block;
+}
+
+.command-display {
+    background-color: var(--color-bg-textfield);
+    padding: 15px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    margin: 10px 0;
+}
+
+.command-display pre {
+    margin: 0;
+    font-family: monospace;
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 300px;
+    overflow-y: auto;
+}
+
+.info-grid {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 10px;
+    margin: 15px 0;
+}
+
+.info-label {
+    font-weight: bold;
+}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    loadACMEConfigs();
+    
+    document.getElementById('create-eab-btn').addEventListener('click', createEABCredentials);
+});
+
+async function createEABCredentials() {
+    const description = document.getElementById('eab-description').value;
+    const btn = document.getElementById('create-eab-btn');
+    
+    btn.disabled = true;
+    btn.textContent = 'Creating...';
+    
+    try {
+        const response = await fetch('/api/acme/eab', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ description: description || null })
+        });
+        
+        const eab = await response.json();
+        
+        document.getElementById('eab-kid').value = eab.kid;
+        document.getElementById('eab-hmac').value = eab.hmacKey;
+        document.getElementById('eab-result').style.display = 'block';
+        
+    } catch (error) {
+        alert('Failed to create EAB credentials');
+        console.error('Error creating EAB credentials:', error);
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Create EAB Credentials';
+    }
+}
+
+async function loadACMEConfigs() {
+    try {
+        const response = await fetch('/api/acme/config');
+        const configs = await response.json();
+        
+        document.getElementById('certbot-config').textContent = configs.certbot;
+        document.getElementById('caddy-config').textContent = configs.caddy;
+        document.getElementById('traefik-config').textContent = configs.traefik;
+        document.getElementById('k8s-config').textContent = configs.k8sCertManager;
+        
+    } catch (error) {
+        console.error('Error loading ACME configs:', error);
+        document.querySelectorAll('.config-panel pre').forEach(pre => {
+            pre.textContent = 'Failed to load configuration';
+        });
+    }
+}
+
+function showConfig(configType) {
+    // Hide all panels
+    document.querySelectorAll('.config-panel').forEach(panel => {
+        panel.classList.remove('active');
+    });
+    
+    // Remove active class from all tabs
+    document.querySelectorAll('.tab-button').forEach(tab => {
+        tab.classList.remove('active');
+    });
+    
+    // Show selected panel and activate tab
+    document.getElementById(`config-${configType}`).classList.add('active');
+    event.target.classList.add('active');
+}
+
+function copyConfig(elementId) {
+    const config = document.getElementById(elementId).textContent;
+    copyToClipboard(elementId, config);
+}
+
+function copyToClipboard(elementId, text = null) {
+    const content = text || document.getElementById(elementId).value;
+    navigator.clipboard.writeText(content).then(() => {
+        // Find the copy button near this element
+        const element = document.getElementById(elementId);
+        const button = element.parentElement.querySelector('button') || 
+                      element.nextElementSibling;
+        
+        if (button) {
+            const originalText = button.textContent;
+            button.textContent = 'Copied!';
+            setTimeout(() => {
+                button.textContent = originalText;
+            }, 2000);
+        }
+    }).catch(err => {
+        console.error('Failed to copy:', err);
+    });
+}
+</script>
+{% endblock %}
