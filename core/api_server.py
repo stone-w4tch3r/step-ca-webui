@@ -16,6 +16,14 @@ from shared.api_models import (
     LogEntryDTO,
     LogsRequest,
     CommandInfoDTO,
+    CAStatusDTO,
+    EABCredentialsDTO,
+    ACMEClientConfigDTO,
+    CSRUploadRequest,
+    CSRSignResult,
+    RenewConfigDTO,
+    RevocationRequest,
+    RevocationResult,
 )
 from shared.logger import Logger, LogsFilter, Paging
 from shared.models import LogSeverity
@@ -220,6 +228,122 @@ class APIServer:
                 )
                 for log in logs
             ]
+
+        # New endpoints for enhanced UX flows
+
+        @self.App.get(
+            "/ca/status",
+            response_model=CAStatusDTO,
+            responses=_default_response,
+        )
+        async def get_ca_status():
+            """Get CA status for Get Started flow"""
+            status = self._cert_manager.get_ca_status()
+            return CAStatusDTO(
+                isRunning=status.is_running,
+                version=status.version,
+                url=status.url,
+                fingerprint=status.fingerprint,
+                rootCertificate=status.root_certificate,
+                bootstrapCommand=f"step ca bootstrap --ca-url {status.url} --fingerprint {status.fingerprint}"
+            )
+
+        @self.App.get(
+            "/ca/root",
+            response_class=PlainTextResponse,
+            responses=_default_response,
+        )
+        async def download_root_certificate():
+            """Download CA root certificate"""
+            root_cert = self._cert_manager.get_root_certificate()
+            return PlainTextResponse(root_cert, media_type="application/x-pem-file")
+
+        @self.App.post(
+            "/acme/eab",
+            response_model=EABCredentialsDTO,
+            responses=_default_response,
+        )
+        async def create_eab_credentials(description: str = Query(None)):
+            """Create External Account Binding credentials for ACME"""
+            eab = self._cert_manager.create_eab_credentials(description)
+            return EABCredentialsDTO(
+                kid=eab.kid,
+                hmacKey=eab.hmac_key,
+                createdAt=eab.created_at,
+                description=eab.description
+            )
+
+        @self.App.get(
+            "/acme/config",
+            response_model=ACMEClientConfigDTO,
+            responses=_default_response,
+        )
+        async def get_acme_client_configs():
+            """Get ACME client configurations for different tools"""
+            configs = self._cert_manager.get_acme_client_configs()
+            return ACMEClientConfigDTO(
+                certbot=configs.certbot,
+                caddy=configs.caddy,
+                traefik=configs.traefik,
+                k8sCertManager=configs.k8s_cert_manager
+            )
+
+        @self.App.post(
+            "/certificates/sign-csr",
+            response_model=CSRSignResult,
+            responses=_default_response,
+        )
+        async def sign_csr(csr_request: CSRUploadRequest):
+            """Upload CSR and get signed certificate"""
+            result = self._cert_manager.sign_csr(
+                csr_request.csr,
+                csr_request.subject,
+                csr_request.sans
+            )
+            return CSRSignResult(
+                success=result.success,
+                message=result.message,
+                certificate=result.certificate,
+                certificateChain=result.certificate_chain,
+                ott=result.ott,
+                logEntryId=result.log_entry_id
+            )
+
+        @self.App.get(
+            "/certificates/renew-config",
+            response_model=RenewConfigDTO,
+            responses=_default_response,
+        )
+        async def get_renew_config():
+            """Get renewal configuration and systemd units"""
+            config = self._cert_manager.get_renew_config()
+            return RenewConfigDTO(
+                renewCommand=config.renew_command,
+                systemdService=config.systemd_service,
+                systemdTimer=config.systemd_timer,
+                cronExample=config.cron_example
+            )
+
+        @self.App.post(
+            "/certificates/revoke-enhanced",
+            response_model=RevocationResult,
+            responses=_default_response,
+        )
+        async def revoke_certificate_enhanced(revocation_request: RevocationRequest):
+            """Revoke certificate with reason codes and passive/active options"""
+            result = self._cert_manager.revoke_certificate_enhanced(
+                revocation_request.certificateId,
+                revocation_request.reason,
+                revocation_request.passive
+            )
+            return RevocationResult(
+                success=result.success,
+                message=result.message,
+                certificateId=result.certificate_id,
+                revocationDate=result.revocation_date,
+                crlUrl=result.crl_url,
+                logEntryId=result.log_entry_id
+            )
 
     def _setup_handlers(self):
         @self.App.exception_handler(HTTPException)

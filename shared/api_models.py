@@ -75,3 +75,73 @@ class LogsRequest(BaseModel):
     severity: List[LogSeverity]
     page: int = Field(..., gt=0)
     pageSize: int = Field(..., gt=0)
+
+
+# New models for enhanced UX flows
+
+class CAStatusDTO(BaseModel):
+    """CA status information for Get Started flow"""
+    isRunning: bool
+    version: str
+    url: str
+    fingerprint: str
+    rootCertificate: str
+    bootstrapCommand: str
+
+
+class EABCredentialsDTO(BaseModel):
+    """External Account Binding credentials for ACME"""
+    kid: str
+    hmacKey: str
+    createdAt: datetime
+    description: Optional[str] = None
+
+
+class ACMEClientConfigDTO(BaseModel):
+    """ACME client configuration for different tools"""
+    certbot: str
+    caddy: str
+    traefik: str
+    k8sCertManager: str
+
+
+class CSRUploadRequest(BaseModel):
+    """CSR upload request"""
+    csr: str = Field(..., description="PEM-encoded Certificate Signing Request")
+    subject: Optional[str] = None
+    sans: Optional[List[str]] = None
+
+
+class CSRSignResult(BaseModel):
+    """Result of CSR signing"""
+    success: bool
+    message: str
+    certificate: Optional[str] = None
+    certificateChain: Optional[str] = None
+    ott: Optional[str] = None
+    logEntryId: int
+
+
+class RenewConfigDTO(BaseModel):
+    """Renewal configuration and systemd units"""
+    renewCommand: str
+    systemdService: str
+    systemdTimer: str
+    cronExample: str
+
+
+class RevocationRequest(BaseModel):
+    """Certificate revocation request"""
+    certificateId: str
+    reason: str = Field(..., description="Revocation reason code")
+    passive: bool = Field(default=True, description="Use passive revocation")
+
+
+class RevocationResult(BaseModel):
+    """Certificate revocation result"""
+    success: bool
+    message: str
+    certificateId: str
+    revocationDate: datetime
+    crlUrl: Optional[str] = None
+    logEntryId: int
