@@ -46,7 +46,7 @@ class CommandInfo(BaseModel):
 
 class LogEntry(BaseModel):
     timestamp: datetime
-    entry_id: int
+    entry_id: Optional[int] = None
     severity: LogSeverity
     trace_id: UUID
     message: str
