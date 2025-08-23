@@ -2,7 +2,7 @@ import os
 from datetime import date
 from typing import List, Optional, Literal, Union
 
-from fastapi import FastAPI, Request, Query, Depends
+from fastapi import FastAPI, Request, Query, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -130,6 +130,69 @@ async def renewal_config(request: Request):
 async def revocation_enhanced(request: Request):
     """Enhanced revocation with reason codes"""
     return templates.TemplateResponse("revocation.html.j2", {"request": request})
+
+
+@app.post("/api/certificates/{cert_id}/revoke")
+async def api_revoke_certificate(
+    cert_id: str, api_client: APIClient = Depends(get_api_client)
+):
+    """Proxy route to revoke certificate from core API"""
+    try:
+        result = await api_client.revoke_certificate(certificate_id=cert_id)
+        
+        return {
+            "success": result.success,
+            "message": result.message
+        }
+    except Exception as e:
+        return {"success": False, "message": str(e)}
+
+
+@app.post("/api/certificates/sign-csr")
+async def api_sign_csr(
+    request: Request, api_client: APIClient = Depends(get_api_client)
+):
+    """Proxy route to sign CSR from core API"""
+    try:
+        body = await request.json()
+        csr_content = body.get("csrContent", "")
+        
+        # Forward the request to the core API
+        import httpx
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                f"{API_BASE_URL}/certificates/sign-csr",
+                json={"csrContent": csr_content},
+                timeout=30.0
+            )
+            
+            if response.status_code == 200:
+                result = response.json()
+                return result
+            else:
+                return {
+                    "success": False,
+                    "message": f"Core API error: {response.status_code} - {response.text}"
+                }
+                
+    except Exception as e:
+        return {
+            "success": False,
+            "message": f"Failed to sign CSR: {str(e)}"
+        }
+
+
+@app.get("/api/certificates/{cert_id}")
+async def api_view_certificate(
+    cert_id: str, api_client: APIClient = Depends(get_api_client)
+):
+    """Proxy route to view certificate details from core API"""
+    try:
+        # This would need to be implemented in the API client
+        # For now, return a placeholder
+        return {"id": cert_id, "details": "Certificate details not yet implemented"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 if __name__ == "__main__":
