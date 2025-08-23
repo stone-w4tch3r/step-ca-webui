@@ -19,9 +19,8 @@ services:
             retries: 5
 
     core:
-        build: 
-            context: .
-            dockerfile: core/Dockerfile
+        image: python:3.11-slim
+        working_dir: /app
         environment:
             - DB_CONNECTION_STRING=postgresql://${DB_USER:-stepca_user}:${DB_PASSWORD:-stepca_password}@db:5432/${DB_NAME:-stepca_webui}
             - STEP_CA_URL=${STEP_CA_URL:-https://localhost:9000}
@@ -33,14 +32,19 @@ services:
             db:
                 condition: service_healthy
         volumes:
+            - .:/app
             - /usr/local/bin/step:/usr/local/bin/step:ro
             - /usr/local/bin/step-ca:/usr/local/bin/step-ca:ro
             - ${STEP_PATH:-~/.step}:/root/.step:ro
+        command: >
+            bash -c "
+            pip install --no-cache-dir -r requirements.txt &&
+            python -m core.main
+            "
 
     frontend:
-        build:
-            context: .
-            dockerfile: front/Dockerfile
+        image: python:3.11-slim
+        working_dir: /app
         environment:
             - CORE_API_URL=http://core:5000
             - FRONTEND_PORT=8000
@@ -48,6 +52,13 @@ services:
             - "8000:8000"
         depends_on:
             - core
+        volumes:
+            - .:/app
+        command: >
+            bash -c "
+            pip install --no-cache-dir -r front/requirements.txt &&
+            python -m front.main
+            "
 
 volumes:
     postgres_data:
