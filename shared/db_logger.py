@@ -11,6 +11,7 @@ from sqlalchemy import (
     Enum,
     JSON,
     Sequence,
+    text,
 )
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
@@ -25,7 +26,7 @@ _Base = declarative_base()
 class LogEntryModel(_Base):
     __tablename__ = "log_entries"
 
-    id = Column(Integer, Sequence("log_entry_id_seq"), primary_key=True)
+    id = Column(Integer, primary_key=True, autoincrement=True)
     timestamp = Column(DateTime(timezone=True), server_default=func.now())
     severity = Column(Enum(LogSeverity))
     message = Column(String)
@@ -88,12 +89,10 @@ class DBLogger(IDBLogger):
                 timestamp=log_entry.timestamp,
                 severity=log_entry.severity,
                 message=log_entry.message,
-                trace_id=str(log_entry.trace_id),
-                command_info=(
-                    log_entry.command_info.model_dump()
-                    if log_entry.command_info
-                    else None
-                ),
+                trace_id=log_entry.trace_id,
+                command_info=log_entry.command_info.model_dump()
+                if log_entry.command_info
+                else None,
             )
             session.add(db_log_entry)
             session.commit()
@@ -154,8 +153,3 @@ class DBLogger(IDBLogger):
                     ),
                 )
             return None
-
-    def get_next_entry_id(self) -> int:
-        with self.Session() as session:
-            # TODO: test in real postgres
-            return session.execute(Sequence("log_entry_id_seq")).scalar()

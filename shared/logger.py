@@ -58,7 +58,6 @@ class Logger:
         command_info: Optional[CommandInfo] = None,
     ) -> int:
         log_entry = LogEntry(
-            entry_id=self.db_logger.get_next_entry_id(),
             timestamp=datetime.now(),
             severity=severity,
             message=message,
