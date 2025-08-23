@@ -1,0 +1,402 @@
+{% extends "base.html.j2" %}
+
+{% block title %}Diagnostics - Step-CA WebUI{% endblock %}
+
+{% block content %}
+<div class="main-container">
+    <h1 class="main-header">System Diagnostics</h1>
+    <div class="description" style="margin-bottom: 30px; padding: 20px; background-color: #fff3cd; border-left: 4px solid #ffc107; border-radius: 4px;">
+        <p><strong>System health and diagnostic information.</strong></p>
+        <p>Monitor your Certificate Authority's health status, check for time synchronization issues, view CA version information, and access audit logs for security monitoring.</p>
+        <p><strong>Use this for:</strong> Troubleshooting CA issues, monitoring system health, and reviewing certificate operations audit trail.</p>
+    </div>
+    
+    <div class="main-container-content">
+        <!-- Health Status Section -->
+        <div class="diagnostics-section">
+            <h2>Health Status</h2>
+            <div id="health-status" class="status-grid">
+                <div class="status-item">
+                    <span class="status-label">CA Server:</span>
+                    <span id="ca-health" class="status-value">Loading...</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">Database:</span>
+                    <span id="db-health" class="status-value">Loading...</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">API Server:</span>
+                    <span id="api-health" class="status-value">Loading...</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Time Synchronization -->
+        <div class="diagnostics-section">
+            <h2>Time Synchronization</h2>
+            <div id="time-sync" class="status-grid">
+                <div class="status-item">
+                    <span class="status-label">Server Time:</span>
+                    <span id="server-time" class="status-value">Loading...</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">Client Time:</span>
+                    <span id="client-time" class="status-value">Loading...</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">Time Skew:</span>
+                    <span id="time-skew" class="status-value">Loading...</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- CA Information -->
+        <div class="diagnostics-section">
+            <h2>Certificate Authority Information</h2>
+            <div id="ca-info" class="info-grid">
+                <div class="info-item">
+                    <span class="info-label">CA URL:</span>
+                    <span id="ca-url" class="info-value">Loading...</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">CA Version:</span>
+                    <span id="ca-version" class="info-value">Loading...</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">Root Fingerprint:</span>
+                    <span id="ca-fingerprint" class="info-value">Loading...</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">Uptime:</span>
+                    <span id="ca-uptime" class="info-value">Loading...</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Recent Audit Logs -->
+        <div class="diagnostics-section">
+            <h2>Recent Audit Logs</h2>
+            <div class="audit-controls">
+                <button id="refresh-logs-btn" class="small-button">Refresh Logs</button>
+                <select id="log-severity-filter">
+                    <option value="">All Severities</option>
+                    <option value="ERROR">Error</option>
+                    <option value="WARNING">Warning</option>
+                    <option value="INFO">Info</option>
+                    <option value="DEBUG">Debug</option>
+                </select>
+                <select id="log-action-filter">
+                    <option value="">All Actions</option>
+                    <option value="GENERATE_CERT">Generate Certificate</option>
+                    <option value="RENEW_CERT">Renew Certificate</option>
+                    <option value="REVOKE_CERT">Revoke Certificate</option>
+                    <option value="SIGN_CSR">Sign CSR</option>
+                    <option value="GET_CA_STATUS">CA Status</option>
+                </select>
+            </div>
+            <div id="audit-logs" class="audit-logs-container">
+                <p>Loading audit logs...</p>
+            </div>
+        </div>
+
+        <!-- System Configuration -->
+        <div class="diagnostics-section">
+            <h2>System Configuration</h2>
+            <div id="system-config" class="config-grid">
+                <div class="config-item">
+                    <span class="config-label">Environment:</span>
+                    <span id="environment" class="config-value">Loading...</span>
+                </div>
+                <div class="config-item">
+                    <span class="config-label">Log Level:</span>
+                    <span id="log-level" class="config-value">Loading...</span>
+                </div>
+                <div class="config-item">
+                    <span class="config-label">API Port:</span>
+                    <span id="api-port" class="config-value">Loading...</span>
+                </div>
+                <div class="config-item">
+                    <span class="config-label">Frontend Port:</span>
+                    <span id="frontend-port" class="config-value">Loading...</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.diagnostics-section {
+    margin-bottom: 30px;
+    padding: 20px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    background-color: var(--color-bg);
+}
+
+.status-grid, .info-grid, .config-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 15px;
+    margin-top: 15px;
+}
+
+.status-item, .info-item, .config-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px;
+    background-color: var(--color-bg-textfield);
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+}
+
+.status-label, .info-label, .config-label {
+    font-weight: bold;
+    color: var(--color-text-main);
+}
+
+.status-value, .info-value, .config-value {
+    font-family: monospace;
+    font-size: 0.9em;
+}
+
+.status-healthy {
+    color: #4CAF50;
+}
+
+.status-unhealthy {
+    color: #f44336;
+}
+
+.status-warning {
+    color: #FF9800;
+}
+
+.audit-controls {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 15px;
+    flex-wrap: wrap;
+}
+
+.audit-logs-container {
+    max-height: 400px;
+    overflow-y: auto;
+    background-color: var(--color-bg-textfield);
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    padding: 15px;
+}
+
+.audit-log-entry {
+    margin-bottom: 10px;
+    padding: 10px;
+    border-left: 3px solid var(--color-border);
+    background-color: var(--color-bg);
+}
+
+.audit-log-entry.error {
+    border-left-color: #f44336;
+}
+
+.audit-log-entry.warning {
+    border-left-color: #FF9800;
+}
+
+.audit-log-entry.info {
+    border-left-color: #2196F3;
+}
+
+.audit-log-entry.debug {
+    border-left-color: #9E9E9E;
+}
+
+.audit-log-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 5px;
+}
+
+.audit-log-timestamp {
+    font-size: 0.8em;
+    color: var(--color-shadow);
+}
+
+.audit-log-severity {
+    font-weight: bold;
+    font-size: 0.8em;
+    padding: 2px 6px;
+    border-radius: 3px;
+    background-color: var(--color-border);
+}
+
+.audit-log-message {
+    font-family: monospace;
+    font-size: 0.9em;
+    margin: 5px 0;
+}
+
+.audit-log-details {
+    font-size: 0.8em;
+    color: var(--color-shadow);
+}
+
+@media (max-width: 768px) {
+    .status-grid, .info-grid, .config-grid {
+        grid-template-columns: 1fr;
+    }
+    
+    .audit-controls {
+        flex-direction: column;
+    }
+}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    loadDiagnostics();
+    updateClientTime();
+    
+    document.getElementById('refresh-logs-btn').addEventListener('click', loadAuditLogs);
+    document.getElementById('log-severity-filter').addEventListener('change', loadAuditLogs);
+    document.getElementById('log-action-filter').addEventListener('change', loadAuditLogs);
+    
+    // Update client time every second
+    setInterval(updateClientTime, 1000);
+    
+    // Refresh diagnostics every 30 seconds
+    setInterval(loadDiagnostics, 30000);
+});
+
+async function loadDiagnostics() {
+    await Promise.all([
+        loadHealthStatus(),
+        loadTimeSync(),
+        loadCAInfo(),
+        loadSystemConfig(),
+        loadAuditLogs()
+    ]);
+}
+
+async function loadHealthStatus() {
+    try {
+        const response = await fetch('/api/diagnostics/health');
+        const health = await response.json();
+        
+        document.getElementById('ca-health').textContent = health.caHealth;
+        document.getElementById('ca-health').className = `status-value status-${health.caHealth === 'healthy' ? 'healthy' : 'unhealthy'}`;
+        
+        document.getElementById('db-health').textContent = health.dbHealth;
+        document.getElementById('db-health').className = `status-value status-${health.dbHealth === 'healthy' ? 'healthy' : 'unhealthy'}`;
+        
+        document.getElementById('api-health').textContent = health.apiHealth;
+        document.getElementById('api-health').className = `status-value status-${health.apiHealth === 'healthy' ? 'healthy' : 'unhealthy'}`;
+        
+    } catch (error) {
+        console.error('Failed to load health status:', error);
+        document.getElementById('ca-health').textContent = 'Error';
+        document.getElementById('db-health').textContent = 'Error';
+        document.getElementById('api-health').textContent = 'Error';
+    }
+}
+
+async function loadTimeSync() {
+    try {
+        const response = await fetch('/api/diagnostics/time');
+        const timeInfo = await response.json();
+        
+        document.getElementById('server-time').textContent = new Date(timeInfo.serverTime).toLocaleString();
+        
+        const skew = Math.abs(timeInfo.skewSeconds);
+        document.getElementById('time-skew').textContent = `${skew}s`;
+        document.getElementById('time-skew').className = `status-value status-${skew > 30 ? 'warning' : 'healthy'}`;
+        
+    } catch (error) {
+        console.error('Failed to load time sync:', error);
+        document.getElementById('server-time').textContent = 'Error';
+        document.getElementById('time-skew').textContent = 'Error';
+    }
+}
+
+async function loadCAInfo() {
+    try {
+        const response = await fetch('/api/ca/status');
+        const caStatus = await response.json();
+        
+        document.getElementById('ca-url').textContent = caStatus.url;
+        document.getElementById('ca-version').textContent = caStatus.version;
+        document.getElementById('ca-fingerprint').textContent = caStatus.fingerprint;
+        document.getElementById('ca-uptime').textContent = caStatus.uptime || 'Unknown';
+        
+    } catch (error) {
+        console.error('Failed to load CA info:', error);
+        document.getElementById('ca-url').textContent = 'Error';
+        document.getElementById('ca-version').textContent = 'Error';
+        document.getElementById('ca-fingerprint').textContent = 'Error';
+        document.getElementById('ca-uptime').textContent = 'Error';
+    }
+}
+
+async function loadSystemConfig() {
+    try {
+        const response = await fetch('/api/diagnostics/config');
+        const config = await response.json();
+        
+        document.getElementById('environment').textContent = config.environment || 'production';
+        document.getElementById('log-level').textContent = config.logLevel || 'INFO';
+        document.getElementById('api-port').textContent = config.apiPort || '5000';
+        document.getElementById('frontend-port').textContent = config.frontendPort || '8000';
+        
+    } catch (error) {
+        console.error('Failed to load system config:', error);
+        document.getElementById('environment').textContent = 'Error';
+        document.getElementById('log-level').textContent = 'Error';
+        document.getElementById('api-port').textContent = 'Error';
+        document.getElementById('frontend-port').textContent = 'Error';
+    }
+}
+
+async function loadAuditLogs() {
+    try {
+        const severityFilter = document.getElementById('log-severity-filter').value;
+        const actionFilter = document.getElementById('log-action-filter').value;
+        
+        let url = '/api/logs?limit=50';
+        if (severityFilter) url += `&severity=${severityFilter}`;
+        if (actionFilter) url += `&action=${actionFilter}`;
+        
+        const response = await fetch(url);
+        const logs = await response.json();
+        
+        const container = document.getElementById('audit-logs');
+        
+        if (logs.length === 0) {
+            container.innerHTML = '<p>No audit logs found.</p>';
+            return;
+        }
+        
+        container.innerHTML = logs.map(log => `
+            <div class="audit-log-entry ${log.severity.toLowerCase()}">
+                <div class="audit-log-header">
+                    <span class="audit-log-severity">${log.severity}</span>
+                    <span class="audit-log-timestamp">${new Date(log.timestamp).toLocaleString()}</span>
+                </div>
+                <div class="audit-log-message">${log.message}</div>
+                <div class="audit-log-details">
+                    Action: ${log.action} | Exit Code: ${log.exitCode} | Trace ID: ${log.traceId || 'N/A'}
+                </div>
+            </div>
+        `).join('');
+        
+    } catch (error) {
+        console.error('Failed to load audit logs:', error);
+        document.getElementById('audit-logs').innerHTML = '<p style="color: var(--color-red);">Failed to load audit logs</p>';
+    }
+}
+
+function updateClientTime() {
+    document.getElementById('client-time').textContent = new Date().toLocaleString();
+}
+</script>
+{% endblock %}

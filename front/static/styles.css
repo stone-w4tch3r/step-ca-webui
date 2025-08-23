@@ -15,28 +15,34 @@
     --color-shadow: #aaa;
     --color-focus: #930d17;
     --color-text-contrast: white;
-    --color-text-main: black;
+    --color-text-main: #1a1a1a; /* Improved contrast from black */
     --color-table-header: #f2f2f2;
     --modal-bg: #fefefe;
+    --color-bg-button: #cc0000;
+    --color-bg-button-hover: #a00000;
+    --color-focus-outline: #0066cc;
 }
 
 /*[data-theme='dark'] {*/
 :root {
-    --color-red: #ff6b6b;
+    --color-red: #ff4444; /* Improved contrast from #ff6b6b */
     --color-bg: #2f2f2f;
     --color-bg-overlay: rgba(255, 255, 255, 0.1);
     --color-bg-textfield: #1a1a1a;
     --color-border: #757575;
     --color-shadow: #777;
-    --color-focus: #ffa6a6;
+    --color-focus: #ff8888; /* Improved contrast from #ffa6a6 */
     --color-text-contrast: white;
-    --color-text-main: #e0e0e0;
+    --color-text-main: #f0f0f0; /* Improved contrast from #e0e0e0 */
     --color-table-header: #444444;
     --modal-bg: #3e3e3e;
+    --color-bg-button: #ff4444;
+    --color-bg-button-hover: #ff6666;
+    --color-focus-outline: #66ccff;
 
     /* Shared */
-    --color-a-default: #4da6ff;
-    --color-a-visited: #b366ff;
+    --color-a-default: #66b3ff; /* Improved contrast from #4da6ff */
+    --color-a-visited: #cc99ff; /* Improved contrast from #b366ff */
 }
 
 body, html {
@@ -90,6 +96,14 @@ body {
     cursor: pointer;
     text-decoration: none;
     display: inline-block;
+}
+
+.topbar-nav-button:hover {
+    background-color: var(--color-bg-button-hover);
+}
+
+.topbar-nav-button:focus {
+    outline: 2px solid var(--color-focus-outline);
 }
 
 .topbar-nav-container li {
@@ -146,6 +160,14 @@ body {
     width: 100%;
 }
 
+.main-bottom-button:hover {
+    background-color: var(--color-bg-button-hover);
+}
+
+.main-bottom-button:focus {
+    outline: 2px solid var(--color-focus-outline);
+}
+
 /* Base tags */
 
 th, td {
@@ -169,11 +191,19 @@ input {
     color: var(--color-text-main);
 }
 
+input:focus {
+    outline: 2px solid var(--color-focus-outline);
+}
+
 select {
     padding: 5px;
     background-color: var(--color-bg);
     border: 1px solid var(--color-border);
     color: var(--color-text-main);
+}
+
+select:focus {
+    outline: 2px solid var(--color-focus-outline);
 }
 
 a {
@@ -182,6 +212,10 @@ a {
 
 a:visited {
     color: var(--color-a-visited);
+}
+
+a:hover {
+    color: var(--color-a-default);
 }
 
 h1, h2, h3, h4, h5, h6 {
@@ -301,6 +335,14 @@ p {
     cursor: pointer;
 }
 
+.modal button:hover {
+    background-color: var(--color-bg-button-hover);
+}
+
+.modal button:focus {
+    outline: 2px solid var(--color-focus-outline);
+}
+
 .modal pre {
     display: none;
     background-color: var(--color-bg-textfield);
@@ -334,4 +376,12 @@ p {
     padding: 5px 10px;
     margin-right: 5px;
     cursor: pointer;
+}
+
+.small-button:hover {
+    background-color: var(--color-bg-button-hover);
+}
+
+.small-button:focus {
+    outline: 2px solid var(--color-focus-outline);
 }
