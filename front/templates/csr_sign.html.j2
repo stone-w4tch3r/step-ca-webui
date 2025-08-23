@@ -1,0 +1,425 @@
+{% extends "base.html.j2" %}
+
+{% block title %}CSR Signing - Step-CA WebUI{% endblock %}
+
+{% block content %}
+<div class="main-container">
+    <h1 class="main-header">Upload CSR → Get Certificate</h1>
+    
+    <div class="main-container-content">
+        <!-- CSR Upload Section -->
+        <div class="csr-upload-section">
+            <h2>Certificate Signing Request</h2>
+            <p>Upload your CSR to get it signed by the Certificate Authority:</p>
+            
+            <div class="csr-form">
+                <div class="form-group">
+                    <label for="csr-input">CSR (PEM format):</label>
+                    <textarea id="csr-input" rows="10" placeholder="-----BEGIN CERTIFICATE REQUEST-----
+...
+-----END CERTIFICATE REQUEST-----"></textarea>
+                </div>
+                
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="subject-input">Subject (optional):</label>
+                        <input type="text" id="subject-input" placeholder="e.g., example.com">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="sans-input">Subject Alternative Names (optional):</label>
+                        <input type="text" id="sans-input" placeholder="e.g., www.example.com,api.example.com">
+                    </div>
+                </div>
+                
+                <button id="sign-csr-btn" class="main-bottom-button">Sign CSR</button>
+            </div>
+        </div>
+
+        <!-- CSR Validation Results -->
+        <div id="csr-validation" class="validation-section" style="display: none;">
+            <h3>CSR Validation</h3>
+            <div id="validation-results"></div>
+        </div>
+
+        <!-- Signing Results -->
+        <div id="signing-results" class="results-section" style="display: none;">
+            <h3>Certificate Signing Results</h3>
+            <div id="results-content"></div>
+        </div>
+
+        <!-- Certificate Download -->
+        <div id="certificate-download" class="download-section" style="display: none;">
+            <h3>Generated Certificate</h3>
+            <div class="certificate-display">
+                <textarea id="certificate-output" readonly rows="15"></textarea>
+                <div class="download-buttons">
+                    <button id="download-cert-btn" class="small-button">Download Certificate</button>
+                    <button id="download-chain-btn" class="small-button">Download Chain</button>
+                    <button id="copy-cert-btn" class="small-button">Copy Certificate</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- OTT Information -->
+        <div id="ott-info" class="info-section" style="display: none;">
+            <h3>One Time Token (OTT)</h3>
+            <p>This token was used for signing and is now expired:</p>
+            <div class="token-display">
+                <input type="text" id="ott-token" readonly>
+                <button onclick="copyToClipboard('ott-token')" class="small-button">Copy</button>
+            </div>
+        </div>
+
+        <!-- Usage Instructions -->
+        <div class="usage-section">
+            <h2>Usage Instructions</h2>
+            <ol>
+                <li>Generate a CSR using OpenSSL or your preferred tool:
+                    <div class="command-display">
+                        <pre>openssl req -new -key private.key -out request.csr</pre>
+                    </div>
+                </li>
+                <li>Paste the CSR content above and optionally specify subject/SANs</li>
+                <li>Click "Sign CSR" to get your signed certificate</li>
+                <li>Download the certificate and use it with your private key</li>
+            </ol>
+        </div>
+    </div>
+</div>
+
+<style>
+.csr-upload-section, .validation-section, .results-section, .download-section, .info-section, .usage-section {
+    margin-bottom: 30px;
+    padding: 20px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+}
+
+.csr-form {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.form-group label {
+    font-weight: bold;
+    color: var(--color-text-main);
+}
+
+.form-group textarea, .form-group input {
+    padding: 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    background-color: var(--color-bg-textfield);
+    color: var(--color-text-main);
+    font-family: monospace;
+    resize: vertical;
+}
+
+.form-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+}
+
+@media (max-width: 768px) {
+    .form-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+.validation-section.success {
+    border-color: #4CAF50;
+    background-color: rgba(76, 175, 80, 0.1);
+}
+
+.validation-section.error {
+    border-color: #f44336;
+    background-color: rgba(244, 67, 54, 0.1);
+}
+
+.results-section.success {
+    border-color: #4CAF50;
+    background-color: rgba(76, 175, 80, 0.1);
+}
+
+.results-section.error {
+    border-color: #f44336;
+    background-color: rgba(244, 67, 54, 0.1);
+}
+
+.certificate-display {
+    background-color: var(--color-bg-textfield);
+    padding: 15px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    margin: 15px 0;
+}
+
+.certificate-display textarea {
+    width: 100%;
+    background-color: transparent;
+    border: none;
+    font-family: monospace;
+    font-size: 0.9em;
+    resize: none;
+}
+
+.download-buttons {
+    display: flex;
+    gap: 10px;
+    margin-top: 15px;
+    flex-wrap: wrap;
+}
+
+.token-display {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin: 10px 0;
+}
+
+.token-display input {
+    flex: 1;
+    font-family: monospace;
+    font-size: 0.8em;
+}
+
+.command-display {
+    background-color: var(--color-bg-textfield);
+    padding: 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    margin: 10px 0;
+}
+
+.command-display pre {
+    margin: 0;
+    font-family: monospace;
+    white-space: pre-wrap;
+}
+
+.validation-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 5px 0;
+}
+
+.validation-icon {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+}
+
+.validation-success {
+    background-color: #4CAF50;
+}
+
+.validation-error {
+    background-color: #f44336;
+}
+
+.validation-warning {
+    background-color: #FF9800;
+}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    document.getElementById('sign-csr-btn').addEventListener('click', signCSR);
+    document.getElementById('csr-input').addEventListener('input', validateCSR);
+    document.getElementById('download-cert-btn').addEventListener('click', downloadCertificate);
+    document.getElementById('download-chain-btn').addEventListener('click', downloadChain);
+    document.getElementById('copy-cert-btn').addEventListener('click', copyCertificate);
+});
+
+function validateCSR() {
+    const csrContent = document.getElementById('csr-input').value.trim();
+    const validationSection = document.getElementById('csr-validation');
+    const resultsDiv = document.getElementById('validation-results');
+    
+    if (!csrContent) {
+        validationSection.style.display = 'none';
+        return;
+    }
+    
+    const validations = [];
+    
+    // Check PEM format
+    if (csrContent.includes('-----BEGIN CERTIFICATE REQUEST-----') && 
+        csrContent.includes('-----END CERTIFICATE REQUEST-----')) {
+        validations.push({type: 'success', message: 'Valid PEM format detected'});
+    } else {
+        validations.push({type: 'error', message: 'Invalid PEM format - missing BEGIN/END markers'});
+    }
+    
+    // Check for common issues
+    if (csrContent.includes('-----BEGIN CERTIFICATE-----')) {
+        validations.push({type: 'warning', message: 'This appears to be a certificate, not a CSR'});
+    }
+    
+    if (csrContent.includes('-----BEGIN PRIVATE KEY-----')) {
+        validations.push({type: 'error', message: 'Private key detected - do not include private keys in CSR'});
+    }
+    
+    // Display validation results
+    const hasErrors = validations.some(v => v.type === 'error');
+    validationSection.className = `validation-section ${hasErrors ? 'error' : 'success'}`;
+    
+    resultsDiv.innerHTML = validations.map(v => `
+        <div class="validation-item">
+            <div class="validation-icon validation-${v.type}"></div>
+            <span>${v.message}</span>
+        </div>
+    `).join('');
+    
+    validationSection.style.display = 'block';
+}
+
+async function signCSR() {
+    const csrContent = document.getElementById('csr-input').value.trim();
+    const subject = document.getElementById('subject-input').value.trim();
+    const sansInput = document.getElementById('sans-input').value.trim();
+    const sans = sansInput ? sansInput.split(',').map(s => s.trim()) : null;
+    
+    if (!csrContent) {
+        alert('Please enter a CSR');
+        return;
+    }
+    
+    const btn = document.getElementById('sign-csr-btn');
+    btn.disabled = true;
+    btn.textContent = 'Signing CSR...';
+    
+    try {
+        const response = await fetch('/api/certificates/sign-csr', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                csr: csrContent,
+                subject: subject || null,
+                sans: sans
+            })
+        });
+        
+        const result = await response.json();
+        displaySigningResults(result);
+        
+    } catch (error) {
+        displaySigningResults({
+            success: false,
+            message: 'Failed to sign CSR: ' + error.message
+        });
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Sign CSR';
+    }
+}
+
+function displaySigningResults(result) {
+    const resultsSection = document.getElementById('signing-results');
+    const resultsContent = document.getElementById('results-content');
+    const downloadSection = document.getElementById('certificate-download');
+    const ottSection = document.getElementById('ott-info');
+    
+    resultsSection.className = `results-section ${result.success ? 'success' : 'error'}`;
+    resultsContent.innerHTML = `
+        <div class="validation-item">
+            <div class="validation-icon validation-${result.success ? 'success' : 'error'}"></div>
+            <span>${result.message}</span>
+        </div>
+    `;
+    
+    resultsSection.style.display = 'block';
+    
+    if (result.success && result.certificate) {
+        // Show certificate
+        document.getElementById('certificate-output').value = result.certificate;
+        downloadSection.style.display = 'block';
+        
+        // Show OTT if available
+        if (result.ott) {
+            document.getElementById('ott-token').value = result.ott;
+            ottSection.style.display = 'block';
+        }
+        
+        // Store certificate data for downloads
+        window.certificateData = {
+            certificate: result.certificate,
+            chain: result.certificateChain || result.certificate
+        };
+    } else {
+        downloadSection.style.display = 'none';
+        ottSection.style.display = 'none';
+    }
+}
+
+function downloadCertificate() {
+    if (!window.certificateData) return;
+    
+    const blob = new Blob([window.certificateData.certificate], { type: 'application/x-pem-file' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'certificate.crt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
+}
+
+function downloadChain() {
+    if (!window.certificateData) return;
+    
+    const blob = new Blob([window.certificateData.chain], { type: 'application/x-pem-file' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'certificate-chain.crt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
+}
+
+function copyCertificate() {
+    const certificate = document.getElementById('certificate-output').value;
+    navigator.clipboard.writeText(certificate).then(() => {
+        const btn = document.getElementById('copy-cert-btn');
+        const originalText = btn.textContent;
+        btn.textContent = 'Copied!';
+        setTimeout(() => {
+            btn.textContent = originalText;
+        }, 2000);
+    }).catch(err => {
+        console.error('Failed to copy certificate:', err);
+    });
+}
+
+function copyToClipboard(elementId) {
+    const content = document.getElementById(elementId).value;
+    navigator.clipboard.writeText(content).then(() => {
+        const element = document.getElementById(elementId);
+        const button = element.nextElementSibling;
+        
+        if (button) {
+            const originalText = button.textContent;
+            button.textContent = 'Copied!';
+            setTimeout(() => {
+                button.textContent = originalText;
+            }, 2000);
+        }
+    }).catch(err => {
+        console.error('Failed to copy:', err);
+    });
+}
+</script>
+{% endblock %}

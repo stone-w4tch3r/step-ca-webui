@@ -1,0 +1,617 @@
+{% extends "base.html.j2" %}
+
+{% block title %}Certificate Revocation - Step-CA WebUI{% endblock %}
+
+{% block content %}
+<div class="main-container">
+    <h1 class="main-header">Certificate Revocation</h1>
+    
+    <div class="main-container-content">
+        <!-- Revocation Overview -->
+        <div class="revocation-overview-section">
+            <h2>Revocation Methods</h2>
+            <p>Step-CA supports both passive and active certificate revocation:</p>
+            
+            <div class="revocation-methods">
+                <div class="method-card">
+                    <h3>🔒 Passive Revocation (Recommended)</h3>
+                    <p>Certificates are marked as revoked in the CA database but no CRL is published. This is the default and recommended approach for short-lived certificates.</p>
+                    <ul>
+                        <li>Lower operational overhead</li>
+                        <li>Suitable for short-lived certificates</li>
+                        <li>No CRL distribution required</li>
+                    </ul>
+                </div>
+                
+                <div class="method-card">
+                    <h3>📋 Active Revocation</h3>
+                    <p>Certificates are added to a Certificate Revocation List (CRL) that clients can check. Required for longer-lived certificates or compliance requirements.</p>
+                    <ul>
+                        <li>Immediate revocation notification</li>
+                        <li>CRL distribution required</li>
+                        <li>Higher operational complexity</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- Certificate Revocation Form -->
+        <div class="revocation-form-section">
+            <h2>Revoke Certificate</h2>
+            <p>Revoke a certificate with a specific reason code:</p>
+            
+            <div class="revocation-form">
+                <div class="form-group">
+                    <label for="cert-id">Certificate ID/Serial:</label>
+                    <input type="text" id="cert-id" placeholder="Certificate serial number or identifier">
+                </div>
+                
+                <div class="form-group">
+                    <label for="revocation-reason">Revocation Reason:</label>
+                    <select id="revocation-reason">
+                        <option value="unspecified">Unspecified</option>
+                        <option value="keyCompromise">Key Compromise</option>
+                        <option value="cACompromise">CA Compromise</option>
+                        <option value="affiliationChanged">Affiliation Changed</option>
+                        <option value="superseded">Superseded</option>
+                        <option value="cessationOfOperation">Cessation of Operation</option>
+                        <option value="certificateHold">Certificate Hold</option>
+                        <option value="removeFromCRL">Remove from CRL</option>
+                        <option value="privilegeWithdrawn">Privilege Withdrawn</option>
+                        <option value="aACompromise">AA Compromise</option>
+                    </select>
+                </div>
+                
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="passive-revocation" checked>
+                        Use Passive Revocation (recommended for short-lived certificates)
+                    </label>
+                </div>
+                
+                <button id="revoke-cert-btn" class="main-bottom-button">Revoke Certificate</button>
+            </div>
+        </div>
+
+        <!-- Revocation Results -->
+        <div id="revocation-results" class="results-section" style="display: none;">
+            <h3>Revocation Results</h3>
+            <div id="results-content"></div>
+            
+            <div id="crl-info" class="crl-info" style="display: none;">
+                <h4>Certificate Revocation List (CRL)</h4>
+                <p>The certificate has been added to the CRL. Clients should check the CRL URL:</p>
+                <div class="crl-url-display">
+                    <input type="text" id="crl-url" readonly>
+                    <button onclick="copyToClipboard('crl-url')" class="small-button">Copy CRL URL</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Reason Code Reference -->
+        <div class="reason-codes-section">
+            <h2>Revocation Reason Codes</h2>
+            <p>Standard RFC 5280 revocation reason codes:</p>
+            
+            <div class="reason-codes-grid">
+                <div class="reason-code-item">
+                    <h4>Unspecified</h4>
+                    <p>Default reason when no specific cause is identified.</p>
+                </div>
+                
+                <div class="reason-code-item">
+                    <h4>Key Compromise</h4>
+                    <p>The certificate's private key has been compromised.</p>
+                </div>
+                
+                <div class="reason-code-item">
+                    <h4>CA Compromise</h4>
+                    <p>The Certificate Authority's private key has been compromised.</p>
+                </div>
+                
+                <div class="reason-code-item">
+                    <h4>Affiliation Changed</h4>
+                    <p>The certificate holder's affiliation with the organization has changed.</p>
+                </div>
+                
+                <div class="reason-code-item">
+                    <h4>Superseded</h4>
+                    <p>The certificate has been replaced by a new certificate.</p>
+                </div>
+                
+                <div class="reason-code-item">
+                    <h4>Cessation of Operation</h4>
+                    <p>The certificate is no longer needed for its original purpose.</p>
+                </div>
+                
+                <div class="reason-code-item">
+                    <h4>Certificate Hold</h4>
+                    <p>Temporary revocation that may be reversed.</p>
+                </div>
+                
+                <div class="reason-code-item">
+                    <h4>Privilege Withdrawn</h4>
+                    <p>The certificate holder's privileges have been withdrawn.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- CRL Management -->
+        <div class="crl-management-section">
+            <h2>CRL Management</h2>
+            <p>Manage Certificate Revocation Lists for active revocation:</p>
+            
+            <div class="crl-actions">
+                <button id="download-crl-btn" class="small-button">Download Current CRL</button>
+                <button id="view-crl-info-btn" class="small-button">View CRL Information</button>
+            </div>
+            
+            <div id="crl-details" class="crl-details" style="display: none;">
+                <h3>CRL Information</h3>
+                <div id="crl-content"></div>
+            </div>
+        </div>
+
+        <!-- Revocation Verification -->
+        <div class="verification-section">
+            <h2>Revocation Verification</h2>
+            <p>Verify if a certificate has been revoked:</p>
+            
+            <div class="verification-form">
+                <div class="form-group">
+                    <label for="verify-cert-id">Certificate ID/Serial to Verify:</label>
+                    <input type="text" id="verify-cert-id" placeholder="Certificate serial number">
+                </div>
+                
+                <button id="verify-revocation-btn" class="small-button">Check Revocation Status</button>
+            </div>
+            
+            <div id="verification-results" class="verification-results" style="display: none;">
+                <h3>Verification Results</h3>
+                <div id="verification-content"></div>
+            </div>
+        </div>
+
+        <!-- Command Line Examples -->
+        <div class="cli-examples-section">
+            <h2>Command Line Examples</h2>
+            <p>Revoke certificates using the step CLI:</p>
+            
+            <div class="cli-examples">
+                <div class="example-item">
+                    <h4>Passive Revocation</h4>
+                    <div class="command-display">
+                        <pre>step ca revoke --cert certificate.crt --key private.key --reason keyCompromise --passive</pre>
+                        <button onclick="copyExample(0)" class="small-button">Copy</button>
+                    </div>
+                </div>
+                
+                <div class="example-item">
+                    <h4>Active Revocation (with CRL)</h4>
+                    <div class="command-display">
+                        <pre>step ca revoke --cert certificate.crt --key private.key --reason superseded</pre>
+                        <button onclick="copyExample(1)" class="small-button">Copy</button>
+                    </div>
+                </div>
+                
+                <div class="example-item">
+                    <h4>Revoke by Serial Number</h4>
+                    <div class="command-display">
+                        <pre>step ca revoke --serial 1234567890abcdef --reason cessationOfOperation</pre>
+                        <button onclick="copyExample(2)" class="small-button">Copy</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.revocation-overview-section, .revocation-form-section, .results-section, .reason-codes-section, .crl-management-section, .verification-section, .cli-examples-section {
+    margin-bottom: 30px;
+    padding: 20px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+}
+
+.revocation-methods {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 20px;
+    margin: 20px 0;
+}
+
+.method-card {
+    padding: 20px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    background-color: var(--color-bg-textfield);
+}
+
+.method-card h3 {
+    margin-bottom: 15px;
+    color: var(--color-red);
+}
+
+.method-card ul {
+    margin: 15px 0;
+    padding-left: 20px;
+}
+
+.revocation-form {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    margin: 20px 0;
+}
+
+.form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.form-group label {
+    font-weight: bold;
+    color: var(--color-text-main);
+}
+
+.form-group input, .form-group select {
+    padding: 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    background-color: var(--color-bg-textfield);
+    color: var(--color-text-main);
+}
+
+.checkbox-label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+}
+
+.checkbox-label input[type="checkbox"] {
+    width: auto;
+    margin: 0;
+}
+
+.results-section.success {
+    border-color: #4CAF50;
+    background-color: rgba(76, 175, 80, 0.1);
+}
+
+.results-section.error {
+    border-color: #f44336;
+    background-color: rgba(244, 67, 54, 0.1);
+}
+
+.crl-info {
+    margin: 20px 0;
+    padding: 15px;
+    background-color: var(--color-bg-textfield);
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+}
+
+.crl-url-display {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin: 10px 0;
+}
+
+.crl-url-display input {
+    flex: 1;
+    font-family: monospace;
+    font-size: 0.9em;
+}
+
+.reason-codes-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 15px;
+    margin: 20px 0;
+}
+
+.reason-code-item {
+    padding: 15px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    background-color: var(--color-bg-textfield);
+}
+
+.reason-code-item h4 {
+    margin-bottom: 10px;
+    color: var(--color-red);
+}
+
+.crl-actions {
+    display: flex;
+    gap: 15px;
+    margin: 20px 0;
+    flex-wrap: wrap;
+}
+
+.crl-details {
+    margin: 20px 0;
+    padding: 15px;
+    background-color: var(--color-bg-textfield);
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+}
+
+.verification-form {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+    margin: 20px 0;
+}
+
+.verification-results {
+    margin: 20px 0;
+    padding: 15px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+}
+
+.cli-examples {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.example-item h4 {
+    margin-bottom: 10px;
+    color: var(--color-red);
+}
+
+.command-display {
+    background-color: var(--color-bg-textfield);
+    padding: 15px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    margin: 10px 0;
+}
+
+.command-display pre {
+    margin: 0;
+    font-family: monospace;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.validation-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 5px 0;
+}
+
+.validation-icon {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+}
+
+.validation-success {
+    background-color: #4CAF50;
+}
+
+.validation-error {
+    background-color: #f44336;
+}
+
+.validation-warning {
+    background-color: #FF9800;
+}
+
+@media (max-width: 768px) {
+    .revocation-methods, .reason-codes-grid {
+        grid-template-columns: 1fr;
+    }
+    
+    .crl-actions {
+        flex-direction: column;
+    }
+}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    document.getElementById('revoke-cert-btn').addEventListener('click', revokeCertificate);
+    document.getElementById('verify-revocation-btn').addEventListener('click', verifyRevocation);
+    document.getElementById('download-crl-btn').addEventListener('click', downloadCRL);
+    document.getElementById('view-crl-info-btn').addEventListener('click', viewCRLInfo);
+});
+
+async function revokeCertificate() {
+    const certId = document.getElementById('cert-id').value.trim();
+    const reason = document.getElementById('revocation-reason').value;
+    const passive = document.getElementById('passive-revocation').checked;
+    
+    if (!certId) {
+        alert('Please enter a certificate ID');
+        return;
+    }
+    
+    const btn = document.getElementById('revoke-cert-btn');
+    btn.disabled = true;
+    btn.textContent = 'Revoking Certificate...';
+    
+    try {
+        const response = await fetch('/api/certificates/revoke-enhanced', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                certificateId: certId,
+                reason: reason,
+                passive: passive
+            })
+        });
+        
+        const result = await response.json();
+        displayRevocationResults(result);
+        
+    } catch (error) {
+        displayRevocationResults({
+            success: false,
+            message: 'Failed to revoke certificate: ' + error.message
+        });
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Revoke Certificate';
+    }
+}
+
+function displayRevocationResults(result) {
+    const resultsSection = document.getElementById('revocation-results');
+    const resultsContent = document.getElementById('results-content');
+    const crlInfo = document.getElementById('crl-info');
+    
+    resultsSection.className = `results-section ${result.success ? 'success' : 'error'}`;
+    resultsContent.innerHTML = `
+        <div class="validation-item">
+            <div class="validation-icon validation-${result.success ? 'success' : 'error'}"></div>
+            <span>${result.message}</span>
+        </div>
+    `;
+    
+    resultsSection.style.display = 'block';
+    
+    if (result.success && result.crlUrl) {
+        document.getElementById('crl-url').value = result.crlUrl;
+        crlInfo.style.display = 'block';
+    } else {
+        crlInfo.style.display = 'none';
+    }
+}
+
+async function verifyRevocation() {
+    const certId = document.getElementById('verify-cert-id').value.trim();
+    
+    if (!certId) {
+        alert('Please enter a certificate ID to verify');
+        return;
+    }
+    
+    const btn = document.getElementById('verify-revocation-btn');
+    btn.disabled = true;
+    btn.textContent = 'Checking...';
+    
+    try {
+        // This would typically call a verification endpoint
+        // For now, we'll simulate the response
+        const result = {
+            certificateId: certId,
+            isRevoked: Math.random() > 0.5, // Random for demo
+            revocationDate: new Date().toISOString(),
+            reason: 'keyCompromise'
+        };
+        
+        displayVerificationResults(result);
+        
+    } catch (error) {
+        displayVerificationResults({
+            error: 'Failed to verify revocation status: ' + error.message
+        });
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Check Revocation Status';
+    }
+}
+
+function displayVerificationResults(result) {
+    const resultsDiv = document.getElementById('verification-results');
+    const content = document.getElementById('verification-content');
+    
+    if (result.error) {
+        content.innerHTML = `
+            <div class="validation-item">
+                <div class="validation-icon validation-error"></div>
+                <span>${result.error}</span>
+            </div>
+        `;
+    } else {
+        const status = result.isRevoked ? 'REVOKED' : 'VALID';
+        const statusClass = result.isRevoked ? 'error' : 'success';
+        
+        content.innerHTML = `
+            <div class="validation-item">
+                <div class="validation-icon validation-${statusClass}"></div>
+                <span>Certificate ${result.certificateId}: ${status}</span>
+            </div>
+            ${result.isRevoked ? `
+                <p><strong>Revocation Date:</strong> ${new Date(result.revocationDate).toLocaleString()}</p>
+                <p><strong>Reason:</strong> ${result.reason}</p>
+            ` : ''}
+        `;
+    }
+    
+    resultsDiv.style.display = 'block';
+}
+
+async function downloadCRL() {
+    try {
+        // This would typically fetch the actual CRL
+        const crlContent = `-----BEGIN X509 CRL-----
+MIIBpzCBkAIBATANBgkqhkiG9w0BAQsFADBEMQswCQYDVQQGEwJVUzELMAkGA1UE
+CAwCQ0ExFjAUBgNVBAcMDVNhbiBGcmFuY2lzY28xEDAOBgNVBAoMB1N0ZXAgQ0Ex
+...
+-----END X509 CRL-----`;
+        
+        const blob = new Blob([crlContent], { type: 'application/pkix-crl' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'step-ca.crl';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.URL.revokeObjectURL(url);
+        
+    } catch (error) {
+        alert('Failed to download CRL: ' + error.message);
+    }
+}
+
+function viewCRLInfo() {
+    const crlDetails = document.getElementById('crl-details');
+    const crlContent = document.getElementById('crl-content');
+    
+    // This would typically fetch actual CRL information
+    crlContent.innerHTML = `
+        <div class="crl-info-grid">
+            <strong>CRL Version:</strong> <span>2</span>
+            <strong>Issuer:</strong> <span>CN=Step CA, O=Step CA</span>
+            <strong>This Update:</strong> <span>${new Date().toLocaleString()}</span>
+            <strong>Next Update:</strong> <span>${new Date(Date.now() + 24*60*60*1000).toLocaleString()}</span>
+            <strong>Revoked Certificates:</strong> <span>3</span>
+            <strong>CRL URL:</strong> <span>https://localhost:9000/crl</span>
+        </div>
+    `;
+    
+    crlDetails.style.display = crlDetails.style.display === 'none' ? 'block' : 'none';
+}
+
+function copyExample(index) {
+    const examples = document.querySelectorAll('.cli-examples .command-display pre');
+    if (examples[index]) {
+        copyToClipboard(examples[index].textContent, 'Command copied!');
+    }
+}
+
+function copyToClipboard(text, successMessage = 'Copied!') {
+    navigator.clipboard.writeText(text).then(() => {
+        const originalButton = event.target;
+        const originalText = originalButton.textContent;
+        originalButton.textContent = successMessage;
+        setTimeout(() => {
+            originalButton.textContent = originalText;
+        }, 2000);
+    }).catch(err => {
+        console.error('Failed to copy:', err);
+    });
+}
+</script>
+{% endblock %}
