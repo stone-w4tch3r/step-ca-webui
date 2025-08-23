@@ -102,6 +102,36 @@ async def read_logs(
     )
 
 
+@app.get("/get-started", response_class=HTMLResponse)
+async def get_started(request: Request):
+    """Get Started flow - CA status, root download, bootstrap command"""
+    return templates.TemplateResponse("get_started.html.j2", {"request": request})
+
+
+@app.get("/acme", response_class=HTMLResponse)
+async def acme_integration(request: Request):
+    """ACME Integration flow - EAB credentials, client configs"""
+    return templates.TemplateResponse("acme.html.j2", {"request": request})
+
+
+@app.get("/csr-sign", response_class=HTMLResponse)
+async def csr_sign(request: Request):
+    """CSR Upload and Sign flow"""
+    return templates.TemplateResponse("csr_sign.html.j2", {"request": request})
+
+
+@app.get("/renewal", response_class=HTMLResponse)
+async def renewal_config(request: Request):
+    """Renewal and Rotation configuration"""
+    return templates.TemplateResponse("renewal.html.j2", {"request": request})
+
+
+@app.get("/revocation", response_class=HTMLResponse)
+async def revocation_enhanced(request: Request):
+    """Enhanced revocation with reason codes"""
+    return templates.TemplateResponse("revocation.html.j2", {"request": request})
+
+
 if __name__ == "__main__":
     import uvicorn
 
