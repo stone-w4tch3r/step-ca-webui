@@ -4,8 +4,12 @@
 
 {% block content %}
 <div class="main-container">
-    <h1 class="main-header">Renew/Rotate Certificates</h1>
-    
+    <h1 class="main-header">Certificate Renewal & Rotation</h1>
+    <div class="description" style="margin-bottom: 30px; padding: 20px; background-color: #f8d7da; border-left: 4px solid #dc3545; border-radius: 4px;">
+        <p><strong>Manage certificate lifecycle and automated renewal.</strong></p>
+        <p>Set up automated certificate renewal to ensure your certificates never expire. This page provides commands and configurations for manual renewal, systemd timers, cron jobs, and Docker-based renewal workflows.</p>
+        <p><strong>Use this for:</strong> Preventing certificate expiration, setting up automated renewal for production systems, and monitoring certificate health.</p>
+    </div>
     <div class="main-container-content">
         <!-- Renewal Overview -->
         <div class="renewal-overview-section">
@@ -196,32 +200,32 @@ services:
             <h2>Best Practices</h2>
             <div class="practices-grid">
                 <div class="practice-item">
-                    <h4>🔄 Short Lifetimes</h4>
+                    <h4> Short Lifetimes</h4>
                     <p>Use certificates with lifetimes of 24 hours to 7 days for maximum security.</p>
                 </div>
                 
                 <div class="practice-item">
-                    <h4>🤖 Automation</h4>
+                    <h4> Automation</h4>
                     <p>Always automate renewal - manual processes are error-prone and don't scale.</p>
                 </div>
                 
                 <div class="practice-item">
-                    <h4>📊 Monitoring</h4>
+                    <h4> Monitoring</h4>
                     <p>Monitor renewal processes and set up alerts for failures.</p>
                 </div>
                 
                 <div class="practice-item">
-                    <h4>🔐 Secure Storage</h4>
+                    <h4> Secure Storage</h4>
                     <p>Protect private keys and ensure renewal processes have minimal required permissions.</p>
                 </div>
                 
                 <div class="practice-item">
-                    <h4>🧪 Testing</h4>
+                    <h4> Testing</h4>
                     <p>Test renewal processes regularly in non-production environments.</p>
                 </div>
                 
                 <div class="practice-item">
-                    <h4>📝 Documentation</h4>
+                    <h4> Documentation</h4>
                     <p>Document renewal procedures and maintain runbooks for troubleshooting.</p>
                 </div>
             </div>

@@ -4,7 +4,12 @@
 
 {% block content %}
 <div class="main-container">
-    <h1 class="main-header">Upload CSR → Get Certificate</h1>
+    <h1 class="main-header">Sign Certificate Signing Request (CSR)</h1>
+    <div class="description" style="margin-bottom: 30px; padding: 20px; background-color: #d1ecf1; border-left: 4px solid #17a2b8; border-radius: 4px;">
+        <p><strong>Sign externally generated Certificate Signing Requests.</strong></p>
+        <p>Upload a CSR (Certificate Signing Request) that was generated elsewhere and have your CA sign it to create a valid certificate. This is useful when you have existing private keys or need certificates for systems that generate their own CSRs.</p>
+        <p><strong>Use this when:</strong> You have a CSR file from another system, application, or when integrating with existing PKI workflows.</p>
+    </div>
     
     <div class="main-container-content">
         <!-- CSR Upload Section -->

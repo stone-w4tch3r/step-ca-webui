@@ -71,5 +71,11 @@ class APIClient:
         response.raise_for_status()
         return [LogEntryDTO(**log) for log in response.json()]
 
+    async def get_acme_config(self):
+        """Get ACME client configurations"""
+        response = await self.client.get("/api/acme/config")
+        response.raise_for_status()
+        return response.json()
+
     async def close(self):
         await self.client.aclose()

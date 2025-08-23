@@ -2,7 +2,16 @@
 
 {% block title %}SSH Certificate Management - Dashboard{% endblock %}
 
-{% block header %}Certificate Management{% endblock %}
+{% block header %}
+    <div class="section">
+        <h2>Certificate Management</h2>
+        <div class="description" style="margin-bottom: 20px; padding: 15px; background-color: #f8f9fa; border-left: 4px solid #007bff; border-radius: 4px;">
+            <p><strong>Manage end-user certificates issued by your Certificate Authority.</strong></p>
+            <p>This section allows you to generate new certificates for servers, clients, or services, view existing certificates, and manage their lifecycle (renewal/revocation). These are <em>not</em> CA certificates, but rather certificates signed by your CA for actual use in applications, websites, or services.</p>
+            <p><strong>Note:</strong> If the table is empty, it means no certificates have been issued yet, or Step-CA CLI permissions need to be configured.</p>
+        </div>
+    </div>
+{% endblock %}
 
 {% block content %}
     <table class="certs-table">
