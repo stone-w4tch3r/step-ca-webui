@@ -12,8 +12,8 @@ from front.api_client import APIClient
 
 API_BASE_URL = os.getenv('CORE_API_URL', 'http://localhost:5000')
 app = FastAPI()
-app.mount("/static", StaticFiles(directory="static"), name="static")
-templates = Jinja2Templates(directory="templates")
+app.mount("/static", StaticFiles(directory="front/static"), name="static")
+templates = Jinja2Templates(directory="front/templates")
 
 
 async def get_api_client():
