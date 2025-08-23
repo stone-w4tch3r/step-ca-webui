@@ -6,13 +6,12 @@
 
 -- Create log_entries table for storing application logs
 CREATE TABLE IF NOT EXISTS log_entries (
-    entry_id SERIAL PRIMARY KEY,
+    id SERIAL PRIMARY KEY,
     timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     severity VARCHAR(10) NOT NULL CHECK (severity IN ('DEBUG', 'INFO', 'WARN', 'ERROR')),
     message TEXT NOT NULL,
     trace_id UUID NOT NULL,
-    command_info JSONB,
-    created_at TIMESTAMPTZ DEFAULT NOW()
+    command_info JSONB
 );
 
 -- Create indexes for better query performance
@@ -23,13 +22,12 @@ CREATE INDEX IF NOT EXISTS idx_log_entries_severity ON log_entries(severity);
 -- Create a view for command-only logs
 CREATE OR REPLACE VIEW command_logs AS
 SELECT 
-    entry_id,
+    id,
     timestamp,
     severity,
     message,
     trace_id,
-    command_info,
-    created_at
+    command_info
 FROM log_entries 
 WHERE command_info IS NOT NULL;
 
