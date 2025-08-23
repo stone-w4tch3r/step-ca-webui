@@ -3,6 +3,7 @@ from typing import List, Optional
 import json
 import secrets
 import base64
+from shared.operation_lock import operation_lock_manager, OperationType
 
 from core.certificate_manager_interface import (
     ICertificateManager, CertificateResult, Certificate,
@@ -19,219 +20,226 @@ class CertificateManager(ICertificateManager):
         self._logger = logger
         self._cli_wrapper = CLIWrapper()
 
-    def preview_list_certificates(self) -> str:
+    def preview_list_certificates(self, trace_id: str = None) -> str:
         return _Commands.list_certificates()
 
-    def list_certificates(self) -> List[Certificate]:
-        command = self.preview_list_certificates()
-        output, exit_code = self._cli_wrapper.execute_command(command)
+    def list_certificates(self, trace_id: str = None) -> List[Certificate]:
+        with operation_lock_manager.acquire_lock(OperationType.CERTIFICATE_GENERATION, trace_id=trace_id):
+            command = self.preview_list_certificates()
+            output, exit_code = self._cli_wrapper.execute_command(command)
 
-        if exit_code != 0:
-            self._logger.log(
-                LogSeverity.ERROR,
-                f"Failed to list certificates: {output}",
-                CommandInfo(command=command, output=output, exit_code=exit_code, action="LIST_CERTS")
-            )
-            return []
-
-        # Parse JSON output from step-ca
-        try:
-            if not output.strip():
+            if exit_code != 0:
+                self._logger.log(
+                    LogSeverity.ERROR,
+                    f"Failed to list certificates: {output}",
+                    CommandInfo(command=command, output=output, exit_code=exit_code, action="LIST_CERTS")
+                )
                 return []
-            
-            cert_data = json.loads(output)
-            certificates = []
-            
-            # Handle different possible output formats
-            if isinstance(cert_data, list):
-                for cert in cert_data:
-                    certificates.append(Certificate(
-                        id=cert.get('serial', cert.get('id', 'unknown')),
-                        name=cert.get('subject', cert.get('name', 'unknown')),
-                        status='active' if not cert.get('revoked', False) else 'revoked',
-                        expiration_date=datetime.fromisoformat(cert['notAfter'].replace('Z', '+00:00'))
-                    ))
-            
-            self._logger.log(
-                LogSeverity.INFO,
-                f"Successfully listed {len(certificates)} certificates",
-                CommandInfo(command=command, output=output, exit_code=exit_code, action="LIST_CERTS")
-            )
-            return certificates
-            
-        except (json.JSONDecodeError, KeyError, ValueError) as e:
-            self._logger.log(
-                LogSeverity.ERROR,
-                f"Failed to parse certificate list output: {e}",
-                CommandInfo(command=command, output=output, exit_code=exit_code, action="LIST_CERTS")
-            )
-            return []
 
-    def preview_generate_certificate(self, key_name: str, key_type: KeyType, duration: int) -> str:
+            # Parse JSON output from step-ca
+            try:
+                if not output.strip():
+                    return []
+                
+                cert_data = json.loads(output)
+                certificates = []
+                
+                # Handle different possible output formats
+                if isinstance(cert_data, list):
+                    for cert in cert_data:
+                        certificates.append(Certificate(
+                            id=cert.get('serial', cert.get('id', 'unknown')),
+                            name=cert.get('subject', cert.get('name', 'unknown')),
+                            status='active' if not cert.get('revoked', False) else 'revoked',
+                            expiration_date=datetime.fromisoformat(cert['notAfter'].replace('Z', '+00:00'))
+                        ))
+                
+                self._logger.log(
+                    LogSeverity.INFO,
+                    f"Successfully listed {len(certificates)} certificates",
+                    CommandInfo(command=command, output=output, exit_code=exit_code, action="LIST_CERTS")
+                )
+                return certificates
+                
+            except (json.JSONDecodeError, KeyError, ValueError) as e:
+                self._logger.log(
+                    LogSeverity.ERROR,
+                    f"Failed to parse certificate list output: {e}",
+                    CommandInfo(command=command, output=output, exit_code=exit_code, action="LIST_CERTS")
+                )
+                return []
+
+    def preview_generate_certificate(self, key_name: str, key_type: KeyType, duration: int, trace_id: str = None) -> str:
         command = _Commands.generate_certificate(key_name, key_type, duration)
         return command
 
-    def generate_certificate(self, key_name: str, key_type: KeyType, duration_in_seconds: int) -> CertificateResult:
-        command = self.preview_generate_certificate(key_name, key_type, duration_in_seconds)
-        output, exit_code = self._cli_wrapper.execute_command(command)
+    def generate_certificate(self, key_name: str, key_type: KeyType, duration_in_seconds: int, trace_id: str = None) -> CertificateResult:
+        with operation_lock_manager.acquire_lock(OperationType.CERTIFICATE_GENERATION, trace_id=trace_id):
+            command = self.preview_generate_certificate(key_name, key_type, duration_in_seconds)
+            output, exit_code = self._cli_wrapper.execute_command(command)
 
-        success = exit_code == 0
-        message = "Certificate generated successfully" if success else "Failed to generate certificate"
+            success = exit_code == 0
+            message = "Certificate generated successfully" if success else "Failed to generate certificate"
 
-        entry_id = self._logger.log(
-            LogSeverity.INFO if success else LogSeverity.ERROR,
-            message,
-            CommandInfo(command=command, output=output, exit_code=exit_code, action="GENERATE_CERT")
-        )
+            entry_id = self._logger.log(
+                LogSeverity.INFO if success else LogSeverity.ERROR,
+                message,
+                CommandInfo(command=command, output=output, exit_code=exit_code, action="GENERATE_CERT")
+            )
 
-        return CertificateResult(
-            success=success,
-            message=message,
-            log_entry_id=entry_id,
-            certificate_id=key_name,
-            certificate_name=key_name,
-            expiration_date=(datetime.now() + timedelta(seconds=duration_in_seconds))
-            # TODO: parse expiration date from output
-        )
+            return CertificateResult(
+                success=success,
+                message=message,
+                log_entry_id=entry_id,
+                certificate_id=key_name,
+                certificate_name=key_name,
+                expiration_date=(datetime.now() + timedelta(seconds=duration_in_seconds))
+                # TODO: parse expiration date from output
+            )
 
-    def preview_renew_certificate(self, cert_id: str, duration: int) -> str:
+    def preview_renew_certificate(self, cert_id: str, duration: int, trace_id: str = None) -> str:
         cert_id = self._cli_wrapper.sanitize_input(cert_id)  # TODO: validate cert_id (what format is it?)
         command = _Commands.renew_certificate(cert_id, duration)
         return command
 
-    def renew_certificate(self, cert_id: str, duration: int) -> CertificateResult:
-        command = self.preview_renew_certificate(cert_id, duration)
-        output, exit_code = self._cli_wrapper.execute_command(command)
+    def renew_certificate(self, cert_id: str, duration: int, trace_id: str = None) -> CertificateResult:
+        with operation_lock_manager.acquire_lock(OperationType.CERTIFICATE_RENEWAL, trace_id=trace_id):
+            command = self.preview_renew_certificate(cert_id, duration)
+            output, exit_code = self._cli_wrapper.execute_command(command)
 
-        success = exit_code == 0
-        message = "Certificate renewed successfully" if success else "Failed to renew certificate"
+            success = exit_code == 0
+            message = "Certificate renewed successfully" if success else "Failed to renew certificate"
 
-        entry_id = self._logger.log(
-            LogSeverity.INFO if success else LogSeverity.ERROR,
-            message,
-            CommandInfo(command=command, output=output, exit_code=exit_code, action="RENEW_CERT")
-        )
+            entry_id = self._logger.log(
+                LogSeverity.INFO if success else LogSeverity.ERROR,
+                message,
+                CommandInfo(command=command, output=output, exit_code=exit_code, action="RENEW_CERT")
+            )
 
-        return CertificateResult(
-            success=success,
-            message=message,
-            log_entry_id=entry_id,
-            certificate_id=cert_id,
-            new_expiration_date=(datetime.now() + timedelta(seconds=duration))
-        )
+            return CertificateResult(
+                success=success,
+                message=message,
+                log_entry_id=entry_id,
+                certificate_id=cert_id,
+                new_expiration_date=(datetime.now() + timedelta(seconds=duration))
+            )
 
-    def preview_revoke_certificate(self, cert_id: str) -> str:
+    def preview_revoke_certificate(self, cert_id: str, trace_id: str = None) -> str:
         cert_id = self._cli_wrapper.sanitize_input(cert_id)  # TODO: validate cert_id (what format is it?)
         command = _Commands.revoke_certificate(cert_id)
         return command
 
-    def revoke_certificate(self, cert_id: str) -> CertificateResult:
-        command = self.preview_revoke_certificate(cert_id)
-        output, exit_code = self._cli_wrapper.execute_command(command)
+    def revoke_certificate(self, cert_id: str, trace_id: str = None) -> CertificateResult:
+        with operation_lock_manager.acquire_lock(OperationType.CERTIFICATE_REVOCATION, resource_id=cert_id, trace_id=trace_id):
+            command = self.preview_revoke_certificate(cert_id)
+            output, exit_code = self._cli_wrapper.execute_command(command)
 
-        success = exit_code == 0
-        message = "Certificate revoked successfully" if success else "Failed to revoke certificate"
+            success = exit_code == 0
+            message = "Certificate revoked successfully" if success else "Failed to revoke certificate"
 
-        entry_id = self._logger.log(
-            LogSeverity.INFO if success else LogSeverity.ERROR,
-            message,
-            CommandInfo(command=command, output=output, exit_code=exit_code, action="REVOKE_CERT")
-        )
+            entry_id = self._logger.log(
+                LogSeverity.INFO if success else LogSeverity.ERROR,
+                message,
+                CommandInfo(command=command, output=output, exit_code=exit_code, action="REVOKE_CERT")
+            )
 
-        return CertificateResult(
-            success=success,
-            message=message,
-            log_entry_id=entry_id,
-            certificate_id=cert_id,
-            revocation_date=datetime.now()
-        )
+            return CertificateResult(
+                success=success,
+                message=message,
+                log_entry_id=entry_id,
+                certificate_id=cert_id,
+                revocation_date=datetime.now()
+            )
 
     # New methods for enhanced UX flows
 
-    def get_ca_status(self) -> CAStatus:
+    def get_ca_status(self, trace_id: str = None) -> CAStatus:
         """Get CA status information for Get Started flow"""
-        command = _Commands.get_ca_status()
-        output, exit_code = self._cli_wrapper.execute_command(command)
-        
-        if exit_code != 0:
-            self._logger.log(
-                LogSeverity.ERROR,
-                f"Failed to get CA status: {output}",
-                CommandInfo(command=command, output=output, exit_code=exit_code, action="GET_CA_STATUS")
-            )
-            # Return default values if command fails
-            return CAStatus(
-                is_running=False,
-                version="unknown",
-                url="https://localhost:9000",
-                fingerprint="unknown",
-                root_certificate=""
-            )
-
-        try:
-            status_data = json.loads(output) if output.strip() else {}
-            root_cert = self.get_root_certificate()
+        with operation_lock_manager.acquire_lock(OperationType.CA_OPERATIONS, trace_id=trace_id):
+            command = _Commands.get_ca_status()
+            output, exit_code = self._cli_wrapper.execute_command(command)
             
-            return CAStatus(
-                is_running=True,
-                version=status_data.get('version', 'unknown'),
-                url=status_data.get('url', 'https://localhost:9000'),
-                fingerprint=status_data.get('fingerprint', 'unknown'),
-                root_certificate=root_cert
-            )
-        except (json.JSONDecodeError, KeyError) as e:
-            self._logger.log(
-                LogSeverity.ERROR,
-                f"Failed to parse CA status: {e}",
-                CommandInfo(command=command, output=output, exit_code=exit_code, action="GET_CA_STATUS")
-            )
-            return CAStatus(
-                is_running=False,
-                version="unknown", 
-                url="https://localhost:9000",
-                fingerprint="unknown",
-                root_certificate=""
-            )
+            if exit_code != 0:
+                self._logger.log(
+                    LogSeverity.ERROR,
+                    f"Failed to get CA status: {output}",
+                    CommandInfo(command=command, output=output, exit_code=exit_code, action="GET_CA_STATUS")
+                )
+                # Return default values if command fails
+                return CAStatus(
+                    is_running=False,
+                    version="unknown",
+                    url="https://localhost:9000",
+                    fingerprint="unknown",
+                    root_certificate=""
+                )
 
-    def get_root_certificate(self) -> str:
+            try:
+                status_data = json.loads(output) if output.strip() else {}
+                root_cert = self.get_root_certificate(trace_id=trace_id)
+                
+                return CAStatus(
+                    is_running=True,
+                    version=status_data.get('version', 'unknown'),
+                    url=status_data.get('url', 'https://localhost:9000'),
+                    fingerprint=status_data.get('fingerprint', 'unknown'),
+                    root_certificate=root_cert
+                )
+            except (json.JSONDecodeError, KeyError) as e:
+                self._logger.log(
+                    LogSeverity.ERROR,
+                    f"Failed to parse CA status: {e}",
+                    CommandInfo(command=command, output=output, exit_code=exit_code, action="GET_CA_STATUS")
+                )
+                return CAStatus(
+                    is_running=False,
+                    version="unknown", 
+                    url="https://localhost:9000",
+                    fingerprint="unknown",
+                    root_certificate=""
+                )
+
+    def get_root_certificate(self, trace_id: str = None) -> str:
         """Get CA root certificate in PEM format"""
-        command = _Commands.get_root_certificate()
-        output, exit_code = self._cli_wrapper.execute_command(command)
-        
-        if exit_code != 0:
-            self._logger.log(
-                LogSeverity.ERROR,
-                f"Failed to get root certificate: {output}",
-                CommandInfo(command=command, output=output, exit_code=exit_code, action="GET_ROOT_CERT")
-            )
-            return ""
-        
-        return output
+        with operation_lock_manager.acquire_lock(OperationType.CA_OPERATIONS, trace_id=trace_id):
+            command = _Commands.get_root_certificate()
+            output, exit_code = self._cli_wrapper.execute_command(command)
+            
+            if exit_code != 0:
+                self._logger.log(
+                    LogSeverity.ERROR,
+                    f"Failed to get root certificate: {output}",
+                    CommandInfo(command=command, output=output, exit_code=exit_code, action="GET_ROOT_CERT")
+                )
+                return ""
+            
+            return output
 
-    def create_eab_credentials(self, description: Optional[str] = None) -> EABCredentials:
+    def create_eab_credentials(self, description: Optional[str] = None, trace_id: str = None) -> EABCredentials:
         """Create External Account Binding credentials for ACME"""
-        # Generate EAB credentials
-        kid = base64.urlsafe_b64encode(secrets.token_bytes(16)).decode().rstrip('=')
-        hmac_key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
-        
-        command = _Commands.create_eab_credentials(kid, hmac_key, description)
-        output, exit_code = self._cli_wrapper.execute_command(command)
-        
-        success = exit_code == 0
-        self._logger.log(
-            LogSeverity.INFO if success else LogSeverity.ERROR,
-            f"EAB credentials {'created' if success else 'creation failed'}: {kid}",
-            CommandInfo(command=command, output=output, exit_code=exit_code, action="CREATE_EAB")
-        )
-        
-        return EABCredentials(
-            kid=kid,
-            hmac_key=hmac_key,
-            created_at=datetime.now(),
-            description=description
-        )
+        with operation_lock_manager.acquire_lock(OperationType.EAB_CREATION, trace_id=trace_id):
+            # Generate EAB credentials
+            kid = base64.urlsafe_b64encode(secrets.token_bytes(16)).decode().rstrip('=')
+            hmac_key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
+            
+            command = _Commands.create_eab_credentials(kid, hmac_key, description)
+            output, exit_code = self._cli_wrapper.execute_command(command)
+            
+            success = exit_code == 0
+            self._logger.log(
+                LogSeverity.INFO if success else LogSeverity.ERROR,
+                f"EAB credentials {'created' if success else 'creation failed'}: {kid}",
+                CommandInfo(command=command, output=output, exit_code=exit_code, action="CREATE_EAB")
+            )
+            
+            return EABCredentials(
+                kid=kid,
+                hmac_key=hmac_key,
+                created_at=datetime.now(),
+                description=description
+            )
 
-    def get_acme_client_configs(self) -> ACMEClientConfigs:
+    def get_acme_client_configs(self, trace_id: str = None) -> ACMEClientConfigs:
         """Get ACME client configurations for different tools"""
         ca_url = "https://localhost:9000/acme/acme/directory"
         
@@ -277,70 +285,71 @@ spec:
           class: nginx"""
         )
 
-    def sign_csr(self, csr: str, subject: Optional[str] = None, sans: Optional[List[str]] = None) -> CSRSignResult:
+    def sign_csr(self, csr: str, subject: Optional[str] = None, sans: Optional[List[str]] = None, trace_id: str = None) -> CSRSignResult:
         """Sign a Certificate Signing Request"""
-        # Generate OTT (One Time Token)
-        ott_command = _Commands.generate_ott(subject or "unknown")
-        ott_output, ott_exit_code = self._cli_wrapper.execute_command(ott_command)
-        
-        if ott_exit_code != 0:
+        with operation_lock_manager.acquire_lock(OperationType.CSR_SIGNING, trace_id=trace_id):
+            # Generate OTT (One Time Token)
+            ott_command = _Commands.generate_ott(subject or "unknown")
+            ott_output, ott_exit_code = self._cli_wrapper.execute_command(ott_command)
+            
+            if ott_exit_code != 0:
+                entry_id = self._logger.log(
+                    LogSeverity.ERROR,
+                    f"Failed to generate OTT: {ott_output}",
+                    CommandInfo(command=ott_command, output=ott_output, exit_code=ott_exit_code, action="GENERATE_OTT")
+                )
+                return CSRSignResult(
+                    success=False,
+                    message="Failed to generate One Time Token",
+                    log_entry_id=entry_id
+                )
+            
+            ott = ott_output.strip()
+            
+            # Sign CSR
+            command = _Commands.sign_csr(csr, ott)
+            output, exit_code = self._cli_wrapper.execute_command(command)
+            
+            success = exit_code == 0
+            message = "CSR signed successfully" if success else "Failed to sign CSR"
+            
             entry_id = self._logger.log(
-                LogSeverity.ERROR,
-                f"Failed to generate OTT: {ott_output}",
-                CommandInfo(command=ott_command, output=ott_output, exit_code=ott_exit_code, action="GENERATE_OTT")
+                LogSeverity.INFO if success else LogSeverity.ERROR,
+                message,
+                CommandInfo(command=command, output=output, exit_code=exit_code, action="SIGN_CSR")
             )
+            
+            if success:
+                # Parse certificate from output
+                cert_lines = output.split('\n')
+                cert_start = -1
+                cert_end = -1
+                
+                for i, line in enumerate(cert_lines):
+                    if '-----BEGIN CERTIFICATE-----' in line:
+                        cert_start = i
+                    elif '-----END CERTIFICATE-----' in line:
+                        cert_end = i + 1
+                        break
+                
+                certificate = '\n'.join(cert_lines[cert_start:cert_end]) if cert_start >= 0 and cert_end > cert_start else output
+                
+                return CSRSignResult(
+                    success=True,
+                    message=message,
+                    certificate=certificate,
+                    certificate_chain=certificate,  # For simplicity, using same as cert
+                    ott=ott,
+                    log_entry_id=entry_id
+                )
+            
             return CSRSignResult(
                 success=False,
-                message="Failed to generate One Time Token",
-                log_entry_id=entry_id
-            )
-        
-        ott = ott_output.strip()
-        
-        # Sign CSR
-        command = _Commands.sign_csr(csr, ott)
-        output, exit_code = self._cli_wrapper.execute_command(command)
-        
-        success = exit_code == 0
-        message = "CSR signed successfully" if success else "Failed to sign CSR"
-        
-        entry_id = self._logger.log(
-            LogSeverity.INFO if success else LogSeverity.ERROR,
-            message,
-            CommandInfo(command=command, output=output, exit_code=exit_code, action="SIGN_CSR")
-        )
-        
-        if success:
-            # Parse certificate from output
-            cert_lines = output.split('\n')
-            cert_start = -1
-            cert_end = -1
-            
-            for i, line in enumerate(cert_lines):
-                if '-----BEGIN CERTIFICATE-----' in line:
-                    cert_start = i
-                elif '-----END CERTIFICATE-----' in line:
-                    cert_end = i + 1
-                    break
-            
-            certificate = '\n'.join(cert_lines[cert_start:cert_end]) if cert_start >= 0 and cert_end > cert_start else output
-            
-            return CSRSignResult(
-                success=True,
                 message=message,
-                certificate=certificate,
-                certificate_chain=certificate,  # For simplicity, using same as cert
-                ott=ott,
                 log_entry_id=entry_id
             )
-        
-        return CSRSignResult(
-            success=False,
-            message=message,
-            log_entry_id=entry_id
-        )
 
-    def get_renew_config(self) -> RenewConfig:
+    def get_renew_config(self, cert_path: str, trace_id: str = None) -> RenewConfig:
         """Get renewal configuration and systemd units"""
         return RenewConfig(
             renew_command="step ca renew /path/to/cert.crt /path/to/cert.key --force",
@@ -370,30 +379,31 @@ WantedBy=timers.target""",
             cron_example="0 2 * * * /usr/bin/step ca renew /etc/step/certs/server.crt /etc/step/certs/server.key --force && systemctl reload nginx"
         )
 
-    def revoke_certificate_enhanced(self, cert_id: str, reason: str, passive: bool = True) -> EnhancedRevocationResult:
+    def revoke_certificate_enhanced(self, cert_id: str, reason: str, passive: bool = True, trace_id: str = None) -> EnhancedRevocationResult:
         """Revoke certificate with reason codes and passive/active options"""
-        command = _Commands.revoke_certificate_enhanced(cert_id, reason, passive)
-        output, exit_code = self._cli_wrapper.execute_command(command)
-        
-        success = exit_code == 0
-        message = "Certificate revoked successfully" if success else "Failed to revoke certificate"
-        
-        entry_id = self._logger.log(
-            LogSeverity.INFO if success else LogSeverity.ERROR,
-            f"{message} (reason: {reason}, passive: {passive})",
-            CommandInfo(command=command, output=output, exit_code=exit_code, action="REVOKE_CERT_ENHANCED")
-        )
-        
-        crl_url = "https://localhost:9000/crl" if not passive else None
-        
-        return EnhancedRevocationResult(
-            success=success,
-            message=message,
-            certificate_id=cert_id,
-            revocation_date=datetime.now(),
-            crl_url=crl_url,
-            log_entry_id=entry_id
-        )
+        with operation_lock_manager.acquire_lock(OperationType.CERTIFICATE_REVOCATION, resource_id=cert_id, trace_id=trace_id):
+            command = _Commands.revoke_certificate_enhanced(cert_id, reason, passive)
+            output, exit_code = self._cli_wrapper.execute_command(command)
+            
+            success = exit_code == 0
+            message = "Certificate revoked successfully" if success else "Failed to revoke certificate"
+            
+            entry_id = self._logger.log(
+                LogSeverity.INFO if success else LogSeverity.ERROR,
+                f"{message} (reason: {reason}, passive: {passive})",
+                CommandInfo(command=command, output=output, exit_code=exit_code, action="REVOKE_CERT_ENHANCED")
+            )
+            
+            crl_url = "https://localhost:9000/crl" if not passive else None
+            
+            return EnhancedRevocationResult(
+                success=success,
+                message=message,
+                certificate_id=cert_id,
+                revocation_date=datetime.now(),
+                crl_url=crl_url,
+                log_entry_id=entry_id
+            )
 
 
 class _Commands:

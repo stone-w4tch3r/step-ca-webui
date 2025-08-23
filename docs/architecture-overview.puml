@@ -1,4 +1,4 @@
-This diagram describes general architecture of the application. 
+This diagram describes the current architecture of the Step-CA WebUI application.
 
 @startuml
 !define RECTANGLE class
@@ -10,20 +10,24 @@ actor "User" as user
 cloud "Internet" as internet
 
 rectangle "Host System" {
-  [Bunkerweb] as bunkerweb
-  [Caddy] as caddy
-  [Authelia] as authelia
+  [Reverse Proxy] as proxy
   
   DOCKER_NETWORK "Docker Network" {
-    package "WebFrontend Container" as webfront {
-      [Flask Web Server]
+    package "Frontend Container" as frontend {
+      [FastAPI Web Server]
+      [Jinja2 Templates]
+      [Static Assets]
     }
     
-    package "Core Container" as coreapp {
-      [Main Application]
-      [Logging]
-      [API Server]
+    package "Core API Container" as coreapi {
+      [FastAPI API Server]
+      [Certificate Manager]
       [CLI Wrapper]
+      [DB Logger]
+    }
+    
+    package "Database Container" as database {
+      [PostgreSQL]
     }
   }
   
@@ -31,19 +35,17 @@ rectangle "Host System" {
 }
 
 user -down-> internet
-internet -down-> bunkerweb
-bunkerweb -down-> caddy
-caddy -down-> authelia
-authelia -down-> webfront
+internet -down-> proxy
+proxy -down-> frontend : Port 8000
 
-webfront -down-> coreapp : mTLS & authenticated API calls
+frontend -right-> coreapi : HTTP API calls (Port 5000)
+coreapi -down-> database : SQL connections
+coreapi -down-> stepcacli : CLI commands
 
-coreapp -down-> stepcacli : Limited sudo access
+note right of proxy : Optional HTTPS & Load Balancing
+note right of frontend : UX Flows: Get Started, ACME, CSR Sign, Renewal, Revocation
+note right of coreapi : Enhanced API with 8+ new endpoints
+note right of database : Audit logs & application state
+note right of stepcacli : Step-CA CLI integration
 
-note right of bunkerweb : Web Firewall
-note right of caddy : HTTPS & Reverse Proxy
-note right of authelia : Authentication
-note right of webfront : Runs without permissions
-note right of coreapp : Runs with limited permissions & AppArmor/SELinux profile
-note right of stepcacli : Installed globally on host
 @enduml

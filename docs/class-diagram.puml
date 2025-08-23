@@ -1,18 +1,26 @@
-This diagram describes the class structure of the application's python components.
+This diagram describes the class structure of the current Step-CA WebUI application.
 
 @startuml
 
 package "Shared Components" {
   class CLIWrapper {
     - sanitize_input(input)
-    + execute_command(command)
+    + execute_command(command, args)
+    + execute_step_command(subcommand, args)
+  }
+
+  class DBLogger {
+    - engine: Engine
+    - Session: sessionmaker
+    + __init__(connection_string)
+    + log(severity, message, trace_id, command_info)
+    + get_logs(filters)
   }
 
   class Logger {
-    - log_file: str
+    - db_logger: DBLogger
     + log(severity, message, trace_id, command_info)
     + get_logs(filters)
-    + get_log_entry(log_id)
   }
 
   enum LogSeverity {
@@ -22,6 +30,15 @@ package "Shared Components" {
     ERROR
   }
 
+  class LogEntryModel {
+    + id: int
+    + timestamp: DateTime
+    + severity: LogSeverity
+    + message: str
+    + trace_id: str
+    + command_info: JSON
+  }
+
   class CommandInfo {
     + command: str
     + output: str
@@ -29,97 +46,131 @@ package "Shared Components" {
     + action: str
   }
 
-  class LogEntry {
-    + entry_id: int
-    + timestamp: datetime
-    + severity: LogSeverity
-    + message: str
-    + trace_id: UUID
-    + command_info: CommandInfo
-  }
-
-  Logger --> LogSeverity : uses
-  Logger --> LogEntry : creates
-  LogEntry --> CommandInfo : contains
+  Logger --> DBLogger : uses
+  DBLogger --> LogEntryModel : creates
+  LogEntryModel --> CommandInfo : contains
 }
 
-package "WebFrontend Container" {
-  class FlaskWebServer {
-    - app: Flask
-    + run()
-    + route_dashboard()
-    + route_logs()
-    + route_certificate_management()
+package "API Models" {
+  class CertificateDTO {
+    + serial: str
+    + subject: str
+    + issuer: str
+    + not_before: datetime
+    + not_after: datetime
+    + status: str
   }
 
-  class UIComponents {
-    + render_dashboard()
-    + render_logs_page()
-    + render_certificate_list()
-    + render_generate_cert_modal()
+  class CAStatusDTO {
+    + status: str
+    + version: str
+    + uptime: str
+    + root_fingerprint: str
+  }
+
+  class EABCredentialsDTO {
+    + key_id: str
+    + hmac_key: str
+    + provisioner: str
+  }
+
+  class CSRSignResult {
+    + certificate: str
+    + certificate_chain: str
+    + ott_token: str
+    + expires_at: datetime
+  }
+
+  class RevocationRequest {
+    + serial_number: str
+    + reason_code: int
+    + passive: bool
+  }
+}
+
+package "Frontend Container" {
+  class FastAPIWebServer {
+    - app: FastAPI
+    + run()
+    + route_dashboard()
+    + route_get_started()
+    + route_acme()
+    + route_csr_sign()
+    + route_renewal()
+    + route_revocation()
+    + route_logs()
   }
 
   class APIClient {
     - base_url: str
-    - api_key: str
     + get_certificates()
-    + generate_certificate(params)
-    + renew_certificate(cert_id, duration)
-    + revoke_certificate(cert_id)
-    + get_logs(filters)
+    + get_ca_status()
+    + create_eab_credentials()
+    + sign_csr()
+    + get_renew_config()
+    + revoke_certificate_enhanced()
+    + get_logs()
   }
 
-  FlaskWebServer --> UIComponents : uses
-  FlaskWebServer --> APIClient : uses
+  FastAPIWebServer --> APIClient : uses
 }
 
-package "Core Container" {
-  class MainApplication {
-    + initialize()
-    + run()
-  }
-
-  class APIServer {
-    - app: Flask
-    + run()
+package "Core API Container" {
+  class FastAPIServer {
+    - app: FastAPI
     + route_certificates()
-    + route_generate_certificate()
-    + route_renew_certificate()
-    + route_revoke_certificate()
+    + route_ca_status()
+    + route_ca_root()
+    + route_acme_eab()
+    + route_acme_config()
+    + route_sign_csr()
+    + route_renew_config()
+    + route_revoke_enhanced()
     + route_logs()
   }
 
-  class CertificateManager {
+  interface ICertificateManager {
     + list_certificates()
-    + generate_certificate(params)
-    + renew_certificate(cert_id, duration)
-    + revoke_certificate(cert_id)
+    + generate_certificate()
+    + renew_certificate()
+    + revoke_certificate()
+    + get_ca_status()
+    + get_root_certificate()
+    + create_eab_credentials()
+    + get_acme_client_configs()
+    + sign_csr()
+    + get_renew_config()
+    + revoke_certificate_enhanced()
   }
 
-  MainApplication --> APIServer : initializes
-  MainApplication --> CertificateManager : uses
-  MainApplication --> Logger : uses
+  class CertificateManager {
+    - cli_wrapper: CLIWrapper
+    - logger: Logger
+    + list_certificates()
+    + generate_certificate()
+    + renew_certificate()
+    + revoke_certificate()
+    + get_ca_status()
+    + get_root_certificate()
+    + create_eab_credentials()
+    + get_acme_client_configs()
+    + sign_csr()
+    + get_renew_config()
+    + revoke_certificate_enhanced()
+  }
 
-  APIServer --> CertificateManager : uses
-  APIServer --> Logger : uses
-
+  FastAPIServer --> ICertificateManager : uses
+  CertificateManager ..|> ICertificateManager : implements
   CertificateManager --> CLIWrapper : uses
   CertificateManager --> Logger : uses
 }
 
-package "AutoSetup Component" {
-  class AutoSetup {
-    + install_stepca()
-    + setup_stepca()
-    + create_root_certificate()
-    + prepare_mtls_certificates()
-    + run_docker_compose()
+package "Database" {
+  class PostgreSQL {
+    + log_entries table
+    + command_logs view
   }
-
-  AutoSetup --> CLIWrapper : uses
-  AutoSetup --> Logger : uses
 }
-
 
 package "Host System" {
     rectangle "step-ca CLI" as stepca {
@@ -127,8 +178,7 @@ package "Host System" {
 }
 
 CLIWrapper --> stepca : executes commands
-
-APIClient ..> APIServer : communicates via mTLS
+DBLogger --> PostgreSQL : stores logs
+APIClient ..> FastAPIServer : HTTP API calls
 
 @enduml
-```
