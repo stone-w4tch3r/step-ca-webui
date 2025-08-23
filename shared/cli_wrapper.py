@@ -16,4 +16,6 @@ class CLIWrapper:
             )
             return result.stdout, result.returncode
         except subprocess.CalledProcessError as e:
-            return e.stdout, e.returncode
+            # Return stderr for error cases, not stdout
+            error_output = e.stderr if e.stderr else e.stdout
+            return error_output, e.returncode

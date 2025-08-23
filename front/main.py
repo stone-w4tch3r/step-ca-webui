@@ -1,3 +1,4 @@
+import os
 from datetime import date
 from typing import List, Optional, Literal, Union
 
@@ -9,7 +10,7 @@ from pydantic import BaseModel
 
 from front.api_client import APIClient
 
-API_BASE_URL = "http://localhost:5000"
+API_BASE_URL = os.getenv('CORE_API_URL', 'http://localhost:5000')
 app = FastAPI()
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
@@ -84,7 +85,7 @@ async def read_logs(
     logs = [
         LogTemplateData(
             entry_id=str(log.entryId),
-            timestamp=log.timestamptz.isoformat(),
+            timestamp=log.timestamp.isoformat(),
             severity=log.severity.name,
             trace_id=str(log.traceId),
         )
@@ -104,4 +105,4 @@ async def read_logs(
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv('FRONTEND_PORT', '8000')))
