@@ -1,10 +1,8 @@
-version: '3.8'
-
 services:
     db:
         image: postgres:13
         environment:
-            POSTGRES_DB: ${DB_NAME:-stepca_webui}
+            POSTGRES_DB: ${DB_NAME:-stepca_db}
             POSTGRES_USER: ${DB_USER:-stepca_user}
             POSTGRES_PASSWORD: ${DB_PASSWORD:-stepca_password}
         volumes:
@@ -13,7 +11,7 @@ services:
         ports:
             - "${DB_PORT:-5432}:5432"
         healthcheck:
-            test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-stepca_user}"]
+            test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-stepca_user} -d ${DB_NAME:-stepca_db}"]
             interval: 30s
             timeout: 10s
             retries: 5
@@ -22,7 +20,7 @@ services:
         image: python:3.11-slim
         working_dir: /app
         environment:
-            - DB_CONNECTION_STRING=postgresql://${DB_USER:-stepca_user}:${DB_PASSWORD:-stepca_password}@db:5432/${DB_NAME:-stepca_webui}
+            - DB_CONNECTION_STRING=postgresql://${DB_USER:-stepca_user}:${DB_PASSWORD:-stepca_password}@db:5432/${DB_NAME:-stepca_db}
             - STEP_CA_URL=${STEP_CA_URL:-https://localhost:9000}
             - API_PORT=5000
             - LOG_LEVEL=${LOG_LEVEL:-INFO}

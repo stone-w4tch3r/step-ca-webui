@@ -1,9 +1,64 @@
 from datetime import datetime
-from typing import List, Protocol
+from typing import List, Protocol, Optional
+from dataclasses import dataclass
 
 from pydantic import BaseModel
 
 from shared.models import KeyType
+
+
+@dataclass
+class CAStatus:
+    """CA status information for Get Started flow"""
+    is_running: bool
+    version: str
+    url: str
+    fingerprint: str
+    root_certificate: str
+
+@dataclass
+class EABCredentials:
+    """External Account Binding credentials for ACME"""
+    kid: str
+    hmac_key: str
+    created_at: datetime
+    description: Optional[str] = None
+
+@dataclass
+class ACMEClientConfigs:
+    """ACME client configurations for different tools"""
+    certbot: str
+    caddy: str
+    traefik: str
+    kubernetes: str
+
+@dataclass
+class CSRSignResult:
+    """Result of CSR signing operation"""
+    success: bool
+    message: str
+    certificate: Optional[str] = None
+    certificate_chain: Optional[str] = None
+    ott: Optional[str] = None
+    log_entry_id: Optional[int] = None
+
+@dataclass
+class RenewConfig:
+    """Certificate renewal configuration"""
+    renew_command: str
+    systemd_service: str
+    systemd_timer: str
+    cron_example: str
+
+@dataclass
+class EnhancedRevocationResult:
+    """Enhanced revocation result with reason codes"""
+    success: bool
+    message: str
+    certificate_id: str
+    revocation_date: datetime
+    crl_url: Optional[str] = None
+    log_entry_id: Optional[int] = None
 
 
 class CertificateResult(BaseModel):
