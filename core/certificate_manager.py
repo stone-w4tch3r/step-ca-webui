@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 from typing import List
+import json
 
 from core.certificate_manager_interface import ICertificateManager, CertificateResult, Certificate
 from shared.cli_wrapper import CLIWrapper
@@ -19,10 +20,46 @@ class CertificateManager(ICertificateManager):
         command = self.preview_list_certificates()
         output, exit_code = self._cli_wrapper.execute_command(command)
 
-        # Parse the output and create a list of Certificate objects
-        certificates = []
-        # ... (parsing logic here)
-        return certificates
+        if exit_code != 0:
+            self._logger.log(
+                LogSeverity.ERROR,
+                f"Failed to list certificates: {output}",
+                CommandInfo(command=command, output=output, exit_code=exit_code, action="LIST_CERTS")
+            )
+            return []
+
+        # Parse JSON output from step-ca
+        try:
+            if not output.strip():
+                return []
+            
+            cert_data = json.loads(output)
+            certificates = []
+            
+            # Handle different possible output formats
+            if isinstance(cert_data, list):
+                for cert in cert_data:
+                    certificates.append(Certificate(
+                        id=cert.get('serial', cert.get('id', 'unknown')),
+                        name=cert.get('subject', cert.get('name', 'unknown')),
+                        status='active' if not cert.get('revoked', False) else 'revoked',
+                        expiration_date=datetime.fromisoformat(cert['notAfter'].replace('Z', '+00:00'))
+                    ))
+            
+            self._logger.log(
+                LogSeverity.INFO,
+                f"Successfully listed {len(certificates)} certificates",
+                CommandInfo(command=command, output=output, exit_code=exit_code, action="LIST_CERTS")
+            )
+            return certificates
+            
+        except (json.JSONDecodeError, KeyError, ValueError) as e:
+            self._logger.log(
+                LogSeverity.ERROR,
+                f"Failed to parse certificate list output: {e}",
+                CommandInfo(command=command, output=output, exit_code=exit_code, action="LIST_CERTS")
+            )
+            return []
 
     def preview_generate_certificate(self, key_name: str, key_type: KeyType, duration: int) -> str:
         command = _Commands.generate_certificate(key_name, key_type, duration)
@@ -38,7 +75,7 @@ class CertificateManager(ICertificateManager):
         entry_id = self._logger.log(
             LogSeverity.INFO if success else LogSeverity.ERROR,
             message,
-            CommandInfo(coommand=command, output=output, exit_code=exit_code, action="GENERATE_CERT")
+            CommandInfo(command=command, output=output, exit_code=exit_code, action="GENERATE_CERT")
         )
 
         return CertificateResult(
@@ -66,7 +103,7 @@ class CertificateManager(ICertificateManager):
         entry_id = self._logger.log(
             LogSeverity.INFO if success else LogSeverity.ERROR,
             message,
-            CommandInfo(comand=command, output=output, exit_code=exit_code, action="RENEW_CERT")
+            CommandInfo(command=command, output=output, exit_code=exit_code, action="RENEW_CERT")
         )
 
         return CertificateResult(
@@ -107,17 +144,17 @@ class CertificateManager(ICertificateManager):
 class _Commands:
     @staticmethod
     def list_certificates():
-        return "step-ca list certificates"
+        return "step ca certificate list --format json"
 
     @staticmethod
     def generate_certificate(key_name: str, key_type: KeyType, duration: int):
-        key_type = key_type.value
-        return f"step-ca certificate {key_name} {key_name}.crt {key_name}.key --key-type {key_type} --not-after {duration}"
+        key_type_str = key_type.value.lower()
+        return f"step ca certificate {key_name} {key_name}.crt {key_name}.key --kty {key_type_str} --not-after {duration}s"
 
     @staticmethod
     def renew_certificate(cert_id: str, duration: int):
-        return f"step-ca renew {cert_id}.crt {cert_id}.key --force --expires-in {duration}s"
+        return f"step ca renew {cert_id}.crt {cert_id}.key --force --expires-in {duration}s"
 
     @staticmethod
     def revoke_certificate(cert_id: str):
-        return f"step-ca revoke {cert_id}.crt"
+        return f"step ca revoke --cert {cert_id}.crt --key {cert_id}.key"
