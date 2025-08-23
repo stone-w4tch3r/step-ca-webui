@@ -207,7 +207,8 @@ class CertificateManager(ICertificateManager):
                     version="unknown",
                     url=ca_url,
                     fingerprint="unknown",
-                    root_certificate=""
+                    root_certificate="",
+                    bootstrap_command=f"step ca bootstrap --ca-url {ca_url} --fingerprint unknown"
                 )
 
     def get_root_certificate(self, trace_id: str = None) -> str:
@@ -218,11 +219,15 @@ class CertificateManager(ICertificateManager):
             try:
                 # Try HTTP API first (more reliable)
                 roots_url = ca_url + '/roots.pem'
-                response = httpx.get(roots_url, timeout=10.0)
+                response = httpx.get(roots_url, timeout=10.0, verify=False)  # Skip SSL verification for self-signed CA
                 if response.status_code == 200:
                     return response.text.strip()
-            except:
-                pass
+            except Exception as e:
+                self._logger.log(
+                    LogSeverity.WARNING,
+                    f"Failed to get root certificate via HTTP: {e}",
+                    CommandInfo(command=f"GET {roots_url}", output=str(e), exit_code=1, action="GET_ROOT_CERT_HTTP")
+                )
             
             # Fallback to CLI command
             command = _Commands.get_root_certificate()
@@ -352,66 +357,83 @@ spec:
     def sign_csr(self, csr: str, subject: Optional[str] = None, sans: Optional[List[str]] = None, trace_id: str = None) -> CSRSignResult:
         """Sign a Certificate Signing Request"""
         with operation_lock_manager.acquire_lock(OperationType.CSR_SIGNING, trace_id=trace_id):
-            # Generate OTT (One Time Token)
-            ott_command = _Commands.generate_ott(subject or "unknown")
-            ott_output, ott_exit_code = self._cli_wrapper.execute_command(ott_command)
+            import tempfile
+            import os
             
-            if ott_exit_code != 0:
+            # Write CSR to temporary file
+            with tempfile.NamedTemporaryFile(mode='w', suffix='.csr', delete=False) as csr_file:
+                csr_file.write(csr)
+                csr_file_path = csr_file.name
+            
+            try:
+                # Generate OTT (One Time Token)
+                ott_subject = subject or "temp-csr-signing"
+                ott_command = _Commands.generate_ott(ott_subject)
+                ott_output, ott_exit_code = self._cli_wrapper.execute_command(ott_command)
+                
+                if ott_exit_code != 0:
+                    entry_id = self._logger.log(
+                        LogSeverity.ERROR,
+                        f"Failed to generate OTT: {ott_output}",
+                        CommandInfo(command=ott_command, output=ott_output, exit_code=ott_exit_code, action="GENERATE_OTT")
+                    )
+                    return CSRSignResult(
+                        success=False,
+                        message="Failed to generate One Time Token",
+                        log_entry_id=entry_id
+                    )
+                
+                ott = ott_output.strip()
+                
+                # Sign CSR using file path
+                command = _Commands.sign_csr(csr_file_path, ott)
+                output, exit_code = self._cli_wrapper.execute_command(command)
+                
+                success = exit_code == 0
+                message = "CSR signed successfully" if success else f"Failed to sign CSR: {output}"
+                
                 entry_id = self._logger.log(
-                    LogSeverity.ERROR,
-                    f"Failed to generate OTT: {ott_output}",
-                    CommandInfo(command=ott_command, output=ott_output, exit_code=ott_exit_code, action="GENERATE_OTT")
+                    LogSeverity.INFO if success else LogSeverity.ERROR,
+                    message,
+                    CommandInfo(command=command, output=output, exit_code=exit_code, action="SIGN_CSR")
                 )
+                
+                if success:
+                    # Parse certificate from output
+                    cert_lines = output.split('\n')
+                    cert_start = -1
+                    cert_end = -1
+                    
+                    for i, line in enumerate(cert_lines):
+                        if '-----BEGIN CERTIFICATE-----' in line:
+                            cert_start = i
+                        elif '-----END CERTIFICATE-----' in line:
+                            cert_end = i + 1
+                            break
+                    
+                    certificate = '\n'.join(cert_lines[cert_start:cert_end]) if cert_start >= 0 and cert_end > cert_start else output
+                    
+                    return CSRSignResult(
+                        success=True,
+                        message=message,
+                        certificate=certificate,
+                        certificate_chain=certificate,  # For simplicity, using same as cert
+                        ott=ott,
+                        log_entry_id=entry_id
+                    )
+                
                 return CSRSignResult(
                     success=False,
-                    message="Failed to generate One Time Token",
-                    log_entry_id=entry_id
-                )
-            
-            ott = ott_output.strip()
-            
-            # Sign CSR
-            command = _Commands.sign_csr(csr, ott)
-            output, exit_code = self._cli_wrapper.execute_command(command)
-            
-            success = exit_code == 0
-            message = "CSR signed successfully" if success else "Failed to sign CSR"
-            
-            entry_id = self._logger.log(
-                LogSeverity.INFO if success else LogSeverity.ERROR,
-                message,
-                CommandInfo(command=command, output=output, exit_code=exit_code, action="SIGN_CSR")
-            )
-            
-            if success:
-                # Parse certificate from output
-                cert_lines = output.split('\n')
-                cert_start = -1
-                cert_end = -1
-                
-                for i, line in enumerate(cert_lines):
-                    if '-----BEGIN CERTIFICATE-----' in line:
-                        cert_start = i
-                    elif '-----END CERTIFICATE-----' in line:
-                        cert_end = i + 1
-                        break
-                
-                certificate = '\n'.join(cert_lines[cert_start:cert_end]) if cert_start >= 0 and cert_end > cert_start else output
-                
-                return CSRSignResult(
-                    success=True,
                     message=message,
-                    certificate=certificate,
-                    certificate_chain=certificate,  # For simplicity, using same as cert
-                    ott=ott,
                     log_entry_id=entry_id
                 )
-            
-            return CSRSignResult(
-                success=False,
-                message=message,
-                log_entry_id=entry_id
-            )
+                
+            finally:
+                # Clean up temporary file
+                try:
+                    os.unlink(csr_file_path)
+                except:
+                    pass
 
     def get_renew_config(self, cert_path: str, trace_id: str = None) -> RenewConfig:
         """Get renewal configuration and systemd units"""
@@ -508,8 +530,8 @@ class _Commands:
         return f"step ca token {subject}"
 
     @staticmethod
-    def sign_csr(csr: str, ott: str):
-        return f"step ca sign --csr {csr} --ott {ott}"
+    def sign_csr(csr_file_path: str, ott: str):
+        return f"step ca sign --csr {csr_file_path} --ott {ott}"
 
     @staticmethod
     def revoke_certificate_enhanced(cert_id: str, reason: str, passive: bool):

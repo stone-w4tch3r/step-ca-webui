@@ -245,7 +245,7 @@ class APIServer:
                 url=status.url,
                 fingerprint=status.fingerprint,
                 rootCertificate=status.root_certificate,
-                bootstrapCommand=f"step ca bootstrap --ca-url {status.url} --fingerprint {status.fingerprint}"
+                bootstrapCommand=status.bootstrap_command
             )
 
         @self.App.get(

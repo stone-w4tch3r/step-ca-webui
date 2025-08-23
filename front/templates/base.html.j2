@@ -4,30 +4,163 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Step-CA WebUI{% endblock %}</title>
-    <link rel="stylesheet" href="../static/styles.css">
+    <link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}">
 </head>
 <body>
-<nav class="topbar">
-    <div class="topbar-logo">Step-CA WebUI</div>
-    <ul class="topbar-nav-container">
-        <li><a href="/get-started" class="topbar-nav-button">Get Started</a></li>
-        <li><a href="/" class="topbar-nav-button">Dashboard</a></li>
-        <li><a href="/acme" class="topbar-nav-button">ACME</a></li>
-        <li><a href="/csr-sign" class="topbar-nav-button">Sign CSR</a></li>
-        <li><a href="/renewal" class="topbar-nav-button">Renewal</a></li>
-        <li><a href="/revocation" class="topbar-nav-button">Revocation</a></li>
-        <li><a href="/diagnostics" class="topbar-nav-button">Diagnostics</a></li>
-        <li><a href="/logs" class="topbar-nav-button">Logs</a></li>
-    </ul>
-</nav>
-<div class="main-container">
-    <h1 class="main-header">{% block header %}{% endblock %}</h1>
-    <div class="main-container-content">
-        {% block content %}{% endblock %}
+    <div class="app-layout">
+        <!-- Sidebar Navigation -->
+        <nav class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <h1 class="sidebar-title">Step-CA WebUI</h1>
+            </div>
+            <div class="sidebar-nav">
+                <a href="/" class="nav-item" data-page="dashboard">
+                    <span>📊 Dashboard</span>
+                </a>
+                <a href="/get-started" class="nav-item" data-page="get-started">
+                    <span>🚀 Get Started</span>
+                </a>
+                <a href="/acme" class="nav-item" data-page="acme">
+                    <span>🔐 ACME Integration</span>
+                </a>
+                <a href="/csr-sign" class="nav-item" data-page="csr-sign">
+                    <span>📝 CSR Signing</span>
+                </a>
+                <a href="/renewal" class="nav-item" data-page="renewal">
+                    <span>🔄 Renewal & Rotation</span>
+                </a>
+                <a href="/revocation" class="nav-item" data-page="revocation">
+                    <span>❌ Revocation</span>
+                </a>
+                <a href="/diagnostics" class="nav-item" data-page="diagnostics">
+                    <span>🔧 Diagnostics</span>
+                </a>
+                <a href="/logs" class="nav-item" data-page="logs">
+                    <span>📋 Logs</span>
+                </a>
+            </div>
+        </nav>
+
+        <!-- Main Content Area -->
+        <main class="main-content">
+            <header class="main-header">
+                <button class="mobile-menu-toggle" id="mobileMenuToggle" aria-label="Toggle navigation menu">
+                    ☰
+                </button>
+                {% block header %}
+                <h1>{% block page_title %}Step-CA WebUI{% endblock %}</h1>
+                {% endblock %}
+            </header>
+
+            <div class="main-body">
+                {% block content %}{% endblock %}
+            </div>
+        </main>
     </div>
-    {% block bottom_button %}{% endblock %}
-</div>
-{% block extra_content %}{% endblock %}
-{% block scripts %}{% endblock %}
+
+    <!-- Mobile Overlay -->
+    <div class="mobile-overlay" id="mobileOverlay"></div>
+
+    <script>
+        // Mobile menu functionality
+        document.addEventListener('DOMContentLoaded', function() {
+            const sidebar = document.getElementById('sidebar');
+            const mobileMenuToggle = document.getElementById('mobileMenuToggle');
+            const mobileOverlay = document.getElementById('mobileOverlay');
+            
+            function toggleSidebar() {
+                sidebar.classList.toggle('open');
+                document.body.classList.toggle('sidebar-open');
+            }
+            
+            function closeSidebar() {
+                sidebar.classList.remove('open');
+                document.body.classList.remove('sidebar-open');
+            }
+            
+            if (mobileMenuToggle) {
+                mobileMenuToggle.addEventListener('click', toggleSidebar);
+            }
+            
+            if (mobileOverlay) {
+                mobileOverlay.addEventListener('click', closeSidebar);
+            }
+            
+            // Close sidebar when clicking on nav items on mobile
+            document.querySelectorAll('.nav-item').forEach(item => {
+                item.addEventListener('click', () => {
+                    if (window.innerWidth <= 1024) {
+                        closeSidebar();
+                    }
+                });
+            });
+            
+            // Set active navigation item based on current page
+            const currentPath = window.location.pathname;
+            document.querySelectorAll('.nav-item').forEach(item => {
+                const href = item.getAttribute('href');
+                if (href === currentPath || (currentPath === '/' && href === '/')) {
+                    item.classList.add('active');
+                }
+            });
+            
+            // Handle window resize
+            window.addEventListener('resize', () => {
+                if (window.innerWidth > 1024) {
+                    closeSidebar();
+                }
+            });
+        });
+    </script>
+
+    <style>
+        /* Mobile overlay for sidebar */
+        .mobile-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background-color: rgba(0, 0, 0, 0.5);
+            z-index: 999;
+        }
+        
+        @media (max-width: 1024px) {
+            body.sidebar-open .mobile-overlay {
+                display: block;
+            }
+            
+            body.sidebar-open {
+                overflow: hidden;
+            }
+        }
+        
+        /* Navigation icons spacing */
+        .nav-item span {
+            display: flex;
+            align-items: center;
+            gap: var(--spacing-sm);
+        }
+        
+        /* Responsive header */
+        .main-header {
+            display: flex;
+            align-items: center;
+            gap: var(--spacing-md);
+        }
+        
+        .main-header h1 {
+            flex: 1;
+        }
+        
+        @media (max-width: 1024px) {
+            .main-header {
+                padding-left: var(--spacing-md);
+            }
+        }
+    </style>
+
+    {% block scripts %}{% endblock %}
 </body>
 </html>

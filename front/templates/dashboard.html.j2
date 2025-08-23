@@ -1,92 +1,406 @@
 {% extends "base.html.j2" %}
 
-{% block title %}SSH Certificate Management - Dashboard{% endblock %}
-
-{% block header %}
-    <div class="section">
-        <h2>Certificate Management</h2>
-        <div class="description" style="margin-bottom: 20px; padding: 15px; background-color: #f8f9fa; border-left: 4px solid #007bff; border-radius: 4px;">
-            <p><strong>Manage end-user certificates issued by your Certificate Authority.</strong></p>
-            <p>This section allows you to generate new certificates for servers, clients, or services, view existing certificates, and manage their lifecycle (renewal/revocation). These are <em>not</em> CA certificates, but rather certificates signed by your CA for actual use in applications, websites, or services.</p>
-            <p><strong>Note:</strong> If the table is empty, it means no certificates have been issued yet, or Step-CA CLI permissions need to be configured.</p>
-        </div>
-    </div>
-{% endblock %}
+{% block title %}Certificate Management - Dashboard{% endblock %}
 
 {% block content %}
-    <table class="certs-table">
-        <thead class="certs-table-header">
-        <tr>
-            <th>Cert Name</th>
-            <th>Status</th>
-            <th>Actions</th>
-        </tr>
-        </thead>
-        <tbody>
-        {% for cert in certificates %}
-            <tr>
-                <td>{{ cert.name }}</td>
-                <td>{{ cert.status }}</td>
-                <td class="certs-actions-td">
-                    {% for action in cert.actions %}
-                        {# <form method="POST" action="{{ url_for('perform_action') }}" style="display: inline;">#}
-                        <form method="POST" action="/hello" style="display: inline;">
-                            <input type="hidden" name="cert_id" value="{{ cert.id }}">
-                            <input type="hidden" name="action" value="{{ action }}">
-                            <button type="submit" class="small-button">{{ action|capitalize }}</button>
-                        </form>
-                    {% endfor %}
-                </td>
-            </tr>
-        {% endfor %}
-        </tbody>
-    </table>
-{% endblock %}
+<div class="main-container">
+    <h1 class="main-header">Certificate Management</h1>
+    <div class="description" style="margin-bottom: 20px; padding: 15px; background-color: #f8f9fa; border-left: 4px solid #007bff; border-radius: 4px;">
+        <p><strong>Manage end-user certificates issued by your Certificate Authority.</strong></p>
+        <p>This section allows you to generate new certificates for servers, clients, or services, view existing certificates, and manage their lifecycle (renewal/revocation). These are <em>not</em> CA certificates, but rather certificates signed by your CA for actual use in applications, websites, or services.</p>
+        <p><strong>Note:</strong> If the table is empty, it means no certificates have been issued yet, or Step-CA CLI permissions need to be configured.</p>
+    </div>
+    
+    <div class="main-container-content">
+        <!-- Certificate Actions -->
+        <div class="cert-actions">
+            <button id="generateCertBtn" class="main-bottom-button">Generate New Certificate</button>
+            <button id="refreshCertsBtn" class="small-button">Refresh Certificates</button>
+        </div>
 
-{% block bottom_button %}
-    <button id="generateCertBtn" class="main-bottom-button">Generate New Certificate</button>
-{% endblock %}
-
-{% block extra_content %}
-    <!-- Modal -->
-    <div id="generateCertModal" class="modal">
-        <div class="modal-content">
-            <span class="modal-close">&times;</span>  <!-- ྾ -->
-            <h2>Generate New Certificate</h2>
-            <form id="generateCertForm" class="modal-cert-form">
-                <label for="keyName">Key Name:</label>
-                <input type="text" id="keyName" name="keyName" required>
-
-                <label for="keyType">Key Type:</label>
-                <select id="keyType" name="keyType">
-                    <option value="RSA">RSA</option>
-                    <option value="ECDSA">ECDSA</option>
-                    <option value="Ed25519">Ed25519</option>
-                </select>
-
-                <label for="duration">Duration:</label>
-                <input type="text" id="duration" name="duration" required>
-                <!--suppress HtmlFormInputWithoutLabel -->
-                <select id="durationUnit" name="durationUnit">
-                    <option value="minutes">minutes</option>
-                    <option value="hours">hours</option>
-                    <option value="days">days</option>
-                </select>
-
-                <h3>Command that will be executed:</h3>
-                <button type="button" id="reloadPreview">Click here to reload preview</button>
-                <pre id="commandPreview"></pre>
-
-                <button type="submit" id="executeCommand">Execute!</button>
-            </form>
-            <div class="modal-logs">  <!-- TODO: use full log component-->
-                <h3>Logs:</h3>
-                <div id="logContent"></div>
-            </div>
+        <!-- Certificates Table -->
+        <div class="certs-container">
+            <table class="certs-table">
+                <thead class="certs-table-header">
+                <tr>
+                    <th>Certificate Name</th>
+                    <th>Status</th>
+                    <th>Expiration Date</th>
+                    <th>Actions</th>
+                </tr>
+                </thead>
+                <tbody id="certsTableBody">
+                    <tr>
+                        <td colspan="4" style="text-align: center; padding: 20px;">
+                            <div id="loadingIndicator">Loading certificates...</div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
         </div>
     </div>
-{% endblock %}
+</div>
 
-{% block scripts %}
-    <script src="../static/script.js"></script>
+<!-- Generate Certificate Modal -->
+<div id="generateCertModal" class="modal">
+    <div class="modal-content">
+        <span class="modal-close">&times;</span>
+        <h2>Generate New Certificate</h2>
+        <form id="generateCertForm" class="modal-cert-form">
+            <label for="keyName">Key Name:</label>
+            <input type="text" id="keyName" name="keyName" required pattern="[a-zA-Z0-9_-]+" title="Only letters, numbers, underscores, and hyphens allowed">
+
+            <label for="keyType">Key Type:</label>
+            <select id="keyType" name="keyType">
+                <option value="RSA">RSA</option>
+                <option value="ECDSA">ECDSA</option>
+                <option value="Ed25519">Ed25519</option>
+            </select>
+
+            <label for="duration">Duration:</label>
+            <input type="number" id="duration" name="duration" required min="1" max="365">
+            <select id="durationUnit" name="durationUnit">
+                <option value="minutes">minutes</option>
+                <option value="hours">hours</option>
+                <option value="days" selected>days</option>
+            </select>
+
+            <h3>Command Preview:</h3>
+            <button type="button" id="reloadPreview">Update Preview</button>
+            <div class="command-display">
+                <pre id="commandPreview">Enter certificate details to see command preview</pre>
+            </div>
+
+            <button type="submit" id="executeCommand">Generate Certificate</button>
+        </form>
+        
+        <div class="modal-logs">
+            <h3>Generation Results:</h3>
+            <div id="logContent"></div>
+        </div>
+    </div>
+</div>
+
+<style>
+.cert-actions {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 20px;
+    align-items: center;
+}
+
+.certs-container {
+    background-color: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    overflow-x: auto;
+}
+
+.certs-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0;
+}
+
+.certs-table th,
+.certs-table td {
+    padding: 12px;
+    text-align: left;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.certs-table th {
+    background-color: var(--color-table-header);
+    font-weight: bold;
+}
+
+.certs-table tbody tr:hover {
+    background-color: var(--color-bg-textfield);
+}
+
+.cert-status {
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 0.8em;
+    font-weight: bold;
+}
+
+.cert-status.active {
+    background-color: #d4edda;
+    color: #155724;
+}
+
+.cert-status.expired {
+    background-color: #f8d7da;
+    color: #721c24;
+}
+
+.cert-status.revoked {
+    background-color: #fff3cd;
+    color: #856404;
+}
+
+.cert-actions-cell {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+.command-display {
+    background-color: var(--color-bg-textfield);
+    padding: 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    margin: 10px 0;
+}
+
+.command-display pre {
+    margin: 0;
+    font-family: monospace;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.modal-logs {
+    margin-top: 20px;
+    max-height: 300px;
+    overflow-y: auto;
+}
+
+.log-entry {
+    padding: 8px;
+    margin: 5px 0;
+    border-left: 3px solid var(--color-border);
+    background-color: var(--color-bg-textfield);
+    font-family: monospace;
+    font-size: 0.9em;
+}
+
+.log-entry.success {
+    border-left-color: #28a745;
+}
+
+.log-entry.error {
+    border-left-color: #dc3545;
+}
+
+@media (max-width: 768px) {
+    .cert-actions {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    
+    .cert-actions-cell {
+        flex-direction: column;
+    }
+}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    loadCertificates();
+    
+    document.getElementById('generateCertBtn').addEventListener('click', openGenerateModal);
+    document.getElementById('refreshCertsBtn').addEventListener('click', loadCertificates);
+    document.getElementById('reloadPreview').addEventListener('click', updateCommandPreview);
+    document.getElementById('generateCertForm').addEventListener('submit', generateCertificate);
+    document.querySelector('.modal-close').addEventListener('click', closeModal);
+    
+    // Update preview when form fields change
+    ['keyName', 'keyType', 'duration', 'durationUnit'].forEach(id => {
+        document.getElementById(id).addEventListener('input', updateCommandPreview);
+        document.getElementById(id).addEventListener('change', updateCommandPreview);
+    });
+    
+    // Close modal when clicking outside
+    window.addEventListener('click', function(event) {
+        const modal = document.getElementById('generateCertModal');
+        if (event.target === modal) {
+            closeModal();
+        }
+    });
+});
+
+async function loadCertificates() {
+    const tableBody = document.getElementById('certsTableBody');
+    const loadingIndicator = document.getElementById('loadingIndicator');
+    
+    if (loadingIndicator) {
+        loadingIndicator.textContent = 'Loading certificates...';
+    }
+    
+    try {
+        const response = await fetch('/api/certificates');
+        const certificates = await response.json();
+        
+        if (certificates.length === 0) {
+            tableBody.innerHTML = `
+                <tr>
+                    <td colspan="4" style="text-align: center; padding: 20px; color: var(--color-shadow);">
+                        No certificates found. Generate your first certificate to get started.
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+        
+        tableBody.innerHTML = certificates.map(cert => `
+            <tr>
+                <td>${cert.name}</td>
+                <td><span class="cert-status ${cert.status}">${cert.status}</span></td>
+                <td>${new Date(cert.expirationDate).toLocaleDateString()}</td>
+                <td class="cert-actions-cell">
+                    <button onclick="renewCertificate('${cert.id}')" class="small-button">Renew</button>
+                    <button onclick="revokeCertificate('${cert.id}')" class="small-button">Revoke</button>
+                    <button onclick="viewCertificate('${cert.id}')" class="small-button">View</button>
+                </td>
+            </tr>
+        `).join('');
+        
+    } catch (error) {
+        console.error('Failed to load certificates:', error);
+        tableBody.innerHTML = `
+            <tr>
+                <td colspan="4" style="text-align: center; padding: 20px; color: var(--color-red);">
+                    Failed to load certificates. Please check your connection and try again.
+                </td>
+            </tr>
+        `;
+    }
+}
+
+function openGenerateModal() {
+    document.getElementById('generateCertModal').style.display = 'block';
+    updateCommandPreview();
+}
+
+function closeModal() {
+    document.getElementById('generateCertModal').style.display = 'none';
+    document.getElementById('generateCertForm').reset();
+    document.getElementById('logContent').innerHTML = '';
+}
+
+function updateCommandPreview() {
+    const keyName = document.getElementById('keyName').value || 'example';
+    const keyType = document.getElementById('keyType').value;
+    const duration = document.getElementById('duration').value || '30';
+    const durationUnit = document.getElementById('durationUnit').value;
+    
+    // Convert duration to seconds
+    let durationSeconds;
+    switch(durationUnit) {
+        case 'minutes': durationSeconds = duration * 60; break;
+        case 'hours': durationSeconds = duration * 3600; break;
+        case 'days': durationSeconds = duration * 86400; break;
+        default: durationSeconds = duration * 86400;
+    }
+    
+    const command = `step ca certificate ${keyName} ${keyName}.crt ${keyName}.key --kty ${keyType.toLowerCase()} --not-after ${durationSeconds}s`;
+    document.getElementById('commandPreview').textContent = command;
+}
+
+async function generateCertificate(event) {
+    event.preventDefault();
+    
+    const keyName = document.getElementById('keyName').value;
+    const keyType = document.getElementById('keyType').value;
+    const duration = document.getElementById('duration').value;
+    const durationUnit = document.getElementById('durationUnit').value;
+    
+    // Convert duration to seconds
+    let durationSeconds;
+    switch(durationUnit) {
+        case 'minutes': durationSeconds = duration * 60; break;
+        case 'hours': durationSeconds = duration * 3600; break;
+        case 'days': durationSeconds = duration * 86400; break;
+        default: durationSeconds = duration * 86400;
+    }
+    
+    const executeBtn = document.getElementById('executeCommand');
+    executeBtn.disabled = true;
+    executeBtn.textContent = 'Generating...';
+    
+    const logContent = document.getElementById('logContent');
+    logContent.innerHTML = '<div class="log-entry">Starting certificate generation...</div>';
+    
+    try {
+        const response = await fetch('/api/certificates/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                keyName: keyName,
+                keyType: keyType,
+                duration: durationSeconds
+            })
+        });
+        
+        const result = await response.json();
+        
+        const logClass = result.success ? 'success' : 'error';
+        logContent.innerHTML += `<div class="log-entry ${logClass}">${result.message}</div>`;
+        
+        if (result.success) {
+            logContent.innerHTML += `<div class="log-entry success">Certificate ID: ${result.certificateId}</div>`;
+            logContent.innerHTML += `<div class="log-entry success">Expires: ${new Date(result.expirationDate).toLocaleString()}</div>`;
+            
+            // Refresh certificates table
+            setTimeout(() => {
+                loadCertificates();
+                closeModal();
+            }, 2000);
+        }
+        
+    } catch (error) {
+        logContent.innerHTML += `<div class="log-entry error">Error: ${error.message}</div>`;
+    } finally {
+        executeBtn.disabled = false;
+        executeBtn.textContent = 'Generate Certificate';
+    }
+}
+
+async function renewCertificate(certId) {
+    if (!confirm(`Are you sure you want to renew certificate ${certId}?`)) return;
+    
+    try {
+        const response = await fetch(`/api/certificates/${certId}/renew`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ duration: 2592000 }) // 30 days default
+        });
+        
+        const result = await response.json();
+        alert(result.message);
+        
+        if (result.success) {
+            loadCertificates();
+        }
+    } catch (error) {
+        alert('Failed to renew certificate: ' + error.message);
+    }
+}
+
+async function revokeCertificate(certId) {
+    if (!confirm(`Are you sure you want to revoke certificate ${certId}? This action cannot be undone.`)) return;
+    
+    try {
+        const response = await fetch(`/api/certificates/${certId}/revoke`, {
+            method: 'POST'
+        });
+        
+        const result = await response.json();
+        alert(result.message);
+        
+        if (result.success) {
+            loadCertificates();
+        }
+    } catch (error) {
+        alert('Failed to revoke certificate: ' + error.message);
+    }
+}
+
+function viewCertificate(certId) {
+    // Open certificate details in new window or modal
+    window.open(`/api/certificates/${certId}`, '_blank');
+}
+</script>
 {% endblock %}
