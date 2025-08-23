@@ -55,23 +55,29 @@ class DBLogger(IDBLogger):
     Make sure to set these variables in your .env file or environment.
     """
 
-    def __init__(self, is_test: bool = False):
+    def __init__(self, connection_string: str = None, is_test: bool = False):
         if is_test:
             return
 
-        connection = DbConnectionModel(
-            DB_HOST=os.getenv("DB_HOST"),
-            DB_PORT=os.getenv("DB_PORT"),
-            DB_NAME=os.getenv("DB_NAME"),
-            DB_USER=os.getenv("DB_USER"),
-            DB_PASSWORD=os.getenv("DB_PASSWORD"),
-        )
+        if connection_string:
+            # Use provided connection string
+            url = connection_string
+        else:
+            # Fall back to individual environment variables
+            connection = DbConnectionModel(
+                DB_HOST=os.getenv("DB_HOST"),
+                DB_PORT=os.getenv("DB_PORT"),
+                DB_NAME=os.getenv("DB_NAME"),
+                DB_USER=os.getenv("DB_USER"),
+                DB_PASSWORD=os.getenv("DB_PASSWORD"),
+            )
 
-        url = (
-            "postgresql://"
-            + f"{connection.DB_USER}:{connection.DB_PASSWORD}"
-            + f"@{connection.DB_HOST}:{connection.DB_PORT}/{connection.DB_NAME}"
-        )
+            url = (
+                "postgresql://"
+                + f"{connection.DB_USER}:{connection.DB_PASSWORD}"
+                + f"@{connection.DB_HOST}:{connection.DB_PORT}/{connection.DB_NAME}"
+            )
+        
         self.engine = create_engine(url)
         self.Session = sessionmaker(bind=self.engine)
         _Base.metadata.create_all(self.engine)
