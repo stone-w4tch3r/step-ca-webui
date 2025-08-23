@@ -22,7 +22,7 @@
 
 /*[data-theme='dark'] {*/
 :root {
-    --color-red: #ff4444;
+    --color-red: #ff6b6b;
     --color-bg: #2f2f2f;
     --color-bg-overlay: rgba(255, 255, 255, 0.1);
     --color-bg-textfield: #1a1a1a;
@@ -30,13 +30,13 @@
     --color-shadow: #777;
     --color-focus: #ffa6a6;
     --color-text-contrast: white;
-    --color-text-main: white;
+    --color-text-main: #e0e0e0;
     --color-table-header: #444444;
     --modal-bg: #3e3e3e;
 
     /* Shared */
-    --color-a-default: #137bfc;
-    --color-a-visited: #a44fff;
+    --color-a-default: #4da6ff;
+    --color-a-visited: #b366ff;
 }
 
 body, html {
