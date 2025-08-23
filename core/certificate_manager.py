@@ -3,6 +3,9 @@ from typing import List, Optional
 import json
 import secrets
 import base64
+import hashlib
+import httpx
+import os
 from shared.operation_lock import operation_lock_manager, OperationType
 
 from core.certificate_manager_interface import (
@@ -156,52 +159,72 @@ class CertificateManager(ICertificateManager):
     def get_ca_status(self, trace_id: str = None) -> CAStatus:
         """Get CA status information for Get Started flow"""
         with operation_lock_manager.acquire_lock(OperationType.CA_OPERATIONS, trace_id=trace_id):
-            command = _Commands.get_ca_status()
-            output, exit_code = self._cli_wrapper.execute_command(command)
+            ca_url = os.getenv('STEP_CA_URL', 'https://localhost:9000')
             
-            if exit_code != 0:
+            try:
+                # Check CA health using step ca health command
+                health_command = _Commands.get_ca_health()
+                health_output, health_exit_code = self._cli_wrapper.execute_command(health_command)
+                
+                is_running = health_exit_code == 0 and health_output.strip() == 'ok'
+                
+                # Get root certificate and fingerprint
+                root_cert = self.get_root_certificate(trace_id=trace_id)
+                fingerprint = self._calculate_root_fingerprint(root_cert) if root_cert else "unknown"
+                
+                # Generate bootstrap command
+                bootstrap_command = self._generate_bootstrap_command(ca_url, fingerprint)
+                
+                # Try to get CA version/info via HTTP API
+                version = "unknown"
+                try:
+                    # Remove https:// and add /health endpoint
+                    health_url = ca_url.replace('https://', 'http://').replace(':9000', ':9000') + '/health'
+                    response = httpx.get(health_url, timeout=5.0)
+                    if response.status_code == 200:
+                        # Step CA health endpoint returns simple "ok" text
+                        version = "running"
+                except:
+                    pass
+                
+                return CAStatus(
+                    is_running=is_running,
+                    version=version,
+                    url=ca_url,
+                    fingerprint=fingerprint,
+                    root_certificate=root_cert,
+                    bootstrap_command=bootstrap_command
+                )
+                
+            except Exception as e:
                 self._logger.log(
                     LogSeverity.ERROR,
-                    f"Failed to get CA status: {output}",
-                    CommandInfo(command=command, output=output, exit_code=exit_code, action="GET_CA_STATUS")
+                    f"Failed to get CA status: {e}",
+                    CommandInfo(command="step ca health", output=str(e), exit_code=1, action="GET_CA_STATUS")
                 )
-                # Return default values if command fails
                 return CAStatus(
                     is_running=False,
                     version="unknown",
-                    url="https://localhost:9000",
-                    fingerprint="unknown",
-                    root_certificate=""
-                )
-
-            try:
-                status_data = json.loads(output) if output.strip() else {}
-                root_cert = self.get_root_certificate(trace_id=trace_id)
-                
-                return CAStatus(
-                    is_running=True,
-                    version=status_data.get('version', 'unknown'),
-                    url=status_data.get('url', 'https://localhost:9000'),
-                    fingerprint=status_data.get('fingerprint', 'unknown'),
-                    root_certificate=root_cert
-                )
-            except (json.JSONDecodeError, KeyError) as e:
-                self._logger.log(
-                    LogSeverity.ERROR,
-                    f"Failed to parse CA status: {e}",
-                    CommandInfo(command=command, output=output, exit_code=exit_code, action="GET_CA_STATUS")
-                )
-                return CAStatus(
-                    is_running=False,
-                    version="unknown", 
-                    url="https://localhost:9000",
+                    url=ca_url,
                     fingerprint="unknown",
                     root_certificate=""
                 )
 
     def get_root_certificate(self, trace_id: str = None) -> str:
-        """Get CA root certificate in PEM format"""
+        """Get root certificate for Get Started flow"""
         with operation_lock_manager.acquire_lock(OperationType.CA_OPERATIONS, trace_id=trace_id):
+            ca_url = os.getenv('STEP_CA_URL', 'https://localhost:9000')
+            
+            try:
+                # Try HTTP API first (more reliable)
+                roots_url = ca_url + '/roots.pem'
+                response = httpx.get(roots_url, timeout=10.0)
+                if response.status_code == 200:
+                    return response.text.strip()
+            except:
+                pass
+            
+            # Fallback to CLI command
             command = _Commands.get_root_certificate()
             output, exit_code = self._cli_wrapper.execute_command(command)
             
@@ -213,7 +236,48 @@ class CertificateManager(ICertificateManager):
                 )
                 return ""
             
-            return output
+            return output.strip()
+
+    def _calculate_root_fingerprint(self, root_cert_pem: str) -> str:
+        """Calculate SHA-256 fingerprint of root certificate"""
+        try:
+            # Extract certificate content between BEGIN/END markers
+            lines = root_cert_pem.split('\n')
+            cert_lines = []
+            in_cert = False
+            
+            for line in lines:
+                if '-----BEGIN CERTIFICATE-----' in line:
+                    in_cert = True
+                    continue
+                elif '-----END CERTIFICATE-----' in line:
+                    break
+                elif in_cert:
+                    cert_lines.append(line.strip())
+            
+            if not cert_lines:
+                return "unknown"
+            
+            # Decode base64 certificate data
+            cert_data = base64.b64decode(''.join(cert_lines))
+            
+            # Calculate SHA-256 hash
+            fingerprint = hashlib.sha256(cert_data).hexdigest()
+            
+            # Format as colon-separated pairs
+            return ':'.join(fingerprint[i:i+2] for i in range(0, len(fingerprint), 2)).upper()
+            
+        except Exception as e:
+            self._logger.log(
+                LogSeverity.WARNING,
+                f"Failed to calculate root certificate fingerprint: {e}",
+                CommandInfo(command="calculate_fingerprint", output=str(e), exit_code=1, action="CALC_FINGERPRINT")
+            )
+            return "unknown"
+
+    def _generate_bootstrap_command(self, ca_url: str, fingerprint: str) -> str:
+        """Generate bootstrap command for CA"""
+        return f"step ca bootstrap --ca-url {ca_url} --fingerprint {fingerprint}"
 
     def create_eab_credentials(self, description: Optional[str] = None, trace_id: str = None) -> EABCredentials:
         """Create External Account Binding credentials for ACME"""
@@ -425,8 +489,8 @@ class _Commands:
         return f"step ca revoke --cert {cert_id}.crt --key {cert_id}.key"
 
     @staticmethod
-    def get_ca_status():
-        return "step ca status --format json"
+    def get_ca_health():
+        return "step ca health"
 
     @staticmethod
     def get_root_certificate():

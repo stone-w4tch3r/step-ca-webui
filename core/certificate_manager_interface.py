@@ -15,6 +15,7 @@ class CAStatus:
     url: str
     fingerprint: str
     root_certificate: str
+    bootstrap_command: str
 
 @dataclass
 class EABCredentials:

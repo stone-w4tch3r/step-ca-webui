@@ -20,9 +20,42 @@
             <div class="csr-form">
                 <div class="form-group">
                     <label for="csr-input">CSR (PEM format):</label>
+                    
+                    <!-- File Upload Area -->
+                    <div class="file-upload-area" id="file-upload-area">
+                        <div class="upload-content">
+                            <div class="upload-icon">📁</div>
+                            <p>Drop CSR file here or <button type="button" class="upload-link" onclick="document.getElementById('file-input').click()">browse</button></p>
+                            <input type="file" id="file-input" accept=".csr,.pem,.txt" style="display: none;">
+                        </div>
+                    </div>
+                    
                     <textarea id="csr-input" rows="10" placeholder="-----BEGIN CERTIFICATE REQUEST-----
 ...
 -----END CERTIFICATE REQUEST-----"></textarea>
+                </div>
+                
+                <!-- CSR Information Display -->
+                <div id="csr-info" class="csr-info-section" style="display: none;">
+                    <h4>CSR Information</h4>
+                    <div class="csr-details">
+                        <div class="detail-row">
+                            <span class="detail-label">Common Name (CN):</span>
+                            <span id="csr-cn" class="detail-value">-</span>
+                        </div>
+                        <div class="detail-row">
+                            <span class="detail-label">Subject Alternative Names:</span>
+                            <span id="csr-sans" class="detail-value">-</span>
+                        </div>
+                        <div class="detail-row">
+                            <span class="detail-label">Key Algorithm:</span>
+                            <span id="csr-key-algo" class="detail-value">-</span>
+                        </div>
+                        <div class="detail-row">
+                            <span class="detail-label">Key Size:</span>
+                            <span id="csr-key-size" class="detail-value">-</span>
+                        </div>
+                    </div>
                 </div>
                 
                 <div class="form-row">
@@ -235,6 +268,72 @@
 .validation-warning {
     background-color: #FF9800;
 }
+
+.file-upload-area {
+    border: 1px dashed var(--color-border);
+    border-radius: 5px;
+    padding: 20px;
+    cursor: pointer;
+}
+
+.file-upload-area:hover {
+    background-color: rgba(0, 0, 0, 0.05);
+}
+
+.upload-content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+
+.upload-icon {
+    font-size: 24px;
+    margin-bottom: 10px;
+}
+
+.upload-link {
+    background-color: var(--color-bg-button);
+    color: var(--color-text-button);
+    border: none;
+    padding: 5px 10px;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+.upload-link:hover {
+    background-color: var(--color-bg-button-hover);
+}
+
+.csr-info-section {
+    margin-top: 20px;
+    padding: 20px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    background-color: var(--color-bg-textfield);
+}
+
+.csr-details {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.detail-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+}
+
+.detail-label {
+    font-weight: bold;
+    color: var(--color-text-main);
+}
+
+.detail-value {
+    font-family: monospace;
+    font-size: 0.9em;
+}
 </style>
 
 <script>
@@ -244,6 +343,9 @@ document.addEventListener('DOMContentLoaded', function() {
     document.getElementById('download-cert-btn').addEventListener('click', downloadCertificate);
     document.getElementById('download-chain-btn').addEventListener('click', downloadChain);
     document.getElementById('copy-cert-btn').addEventListener('click', copyCertificate);
+    document.getElementById('file-input').addEventListener('change', handleFileUpload);
+    document.getElementById('file-upload-area').addEventListener('dragover', handleDragOver);
+    document.getElementById('file-upload-area').addEventListener('drop', handleDrop);
 });
 
 function validateCSR() {
@@ -425,6 +527,87 @@ function copyToClipboard(elementId) {
     }).catch(err => {
         console.error('Failed to copy:', err);
     });
+}
+
+function handleFileUpload(event) {
+    const file = event.target.files[0];
+    const csrInput = document.getElementById('csr-input');
+    const csrInfoSection = document.getElementById('csr-info');
+    
+    if (file) {
+        const reader = new FileReader();
+        reader.onload = function(event) {
+            const csrContent = event.target.result;
+            csrInput.value = csrContent;
+            validateCSR();
+            parseCSR(csrContent);
+        };
+        reader.readAsText(file);
+    }
+}
+
+function handleDragOver(event) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+}
+
+function handleDrop(event) {
+    event.preventDefault();
+    const file = event.dataTransfer.files[0];
+    const csrInput = document.getElementById('csr-input');
+    const csrInfoSection = document.getElementById('csr-info');
+    
+    if (file) {
+        const reader = new FileReader();
+        reader.onload = function(event) {
+            const csrContent = event.target.result;
+            csrInput.value = csrContent;
+            validateCSR();
+            parseCSR(csrContent);
+        };
+        reader.readAsText(file);
+    }
+}
+
+function parseCSR(csrContent) {
+    const csrInfoSection = document.getElementById('csr-info');
+    const csrCN = document.getElementById('csr-cn');
+    const csrSANs = document.getElementById('csr-sans');
+    const csrKeyAlgo = document.getElementById('csr-key-algo');
+    const csrKeySize = document.getElementById('csr-key-size');
+    
+    // Parse CSR content
+    const csrLines = csrContent.split('\n');
+    let cn = '';
+    let sans = [];
+    let keyAlgo = '';
+    let keySize = '';
+    
+    for (const line of csrLines) {
+        if (line.startsWith('Subject:')) {
+            const subjectParts = line.split('/');
+            for (const part of subjectParts) {
+                if (part.startsWith('CN=')) {
+                    cn = part.substring(3);
+                }
+            }
+        } else if (line.startsWith('X509v3 Subject Alternative Name:')) {
+            const sansLine = line.substring(line.indexOf(':') + 1).trim();
+            sans = sansLine.split(',').map(s => s.trim());
+        } else if (line.startsWith('Public-Key:')) {
+            const keyParts = line.split('(');
+            keyAlgo = keyParts[0].trim();
+            keySize = keyParts[1].replace(')', '').trim();
+        }
+    }
+    
+    // Display CSR information
+    csrCN.textContent = cn;
+    csrSANs.textContent = sans.join(', ');
+    csrKeyAlgo.textContent = keyAlgo;
+    csrKeySize.textContent = keySize;
+    
+    csrInfoSection.style.display = 'block';
 }
 </script>
 {% endblock %}
