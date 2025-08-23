@@ -31,16 +31,12 @@ services:
                 condition: service_healthy
         volumes:
             - .:/app
-            - /usr/local/bin/step:/usr/local/bin/step:ro
-            - /usr/local/bin/step-ca:/usr/local/bin/step-ca:ro
             - ${STEP_PATH:-~/.step}:/root/.step:ro
         command: >
             bash -c "
             apt-get update && apt-get install -y curl &&
             curl -LO https://dl.smallstep.com/gh-release/cli/docs-cli-install/v0.25.0/step-cli_0.25.0_amd64.deb &&
             dpkg -i step-cli_0.25.0_amd64.deb &&
-            chmod +x /usr/local/bin/step-ca &&
-            chmod +x /usr/local/bin/step &&
             pip install --no-cache-dir -r requirements.txt &&
             python -m core.main
             "
