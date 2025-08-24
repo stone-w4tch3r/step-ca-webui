@@ -38,7 +38,7 @@
 
     <div class="dashboard-actions">
         <button class="btn btn-primary" onclick="refreshCertificates()">Refresh Certificates</button>
-        <button class="btn btn-secondary" onclick="window.location.href='/certificates/generate'">Generate Certificate</button>
+        <button class="btn btn-secondary" onclick="downloadIntermediateCertificate()">Download Intermediate CA</button>
         <button class="btn btn-ghost" onclick="downloadRootCertificate()">Download Root CA</button>
     </div>
 
@@ -107,7 +107,7 @@ function updateLegacyDashboard() {
             const expiryDate = new Date(cert.expirationDate);
             if (expiryDate < now) {
                 stats.expired++;
-            } else if (expiryDate < sevenDaysFromNow) {
+            } else if (expiryDate < sevenDaysFromNow && expiryDate > now) {
                 stats.expiring++;
             } else {
                 stats.valid++;
@@ -170,7 +170,7 @@ function getCertificateStatus(cert) {
     const sevenDaysFromNow = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
     
     if (expiryDate < now) return 'Expired';
-    if (expiryDate < sevenDaysFromNow) return 'Expiring Soon';
+    if (expiryDate < sevenDaysFromNow && expiryDate > now) return 'Expiring Soon';
     return 'Valid';
 }
 
@@ -213,6 +213,25 @@ async function downloadRootCertificate() {
         window.URL.revokeObjectURL(url);
     } catch (error) {
         showError('Error downloading root certificate: ' + error.message);
+    }
+}
+
+async function downloadIntermediateCertificate() {
+    try {
+        const response = await fetch('/api/ca/intermediate');
+        if (!response.ok) throw new Error('Failed to download intermediate certificate');
+        
+        const blob = await response.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'intermediate_ca.crt';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.URL.revokeObjectURL(url);
+    } catch (error) {
+        showError('Error downloading intermediate certificate: ' + error.message);
     }
 }
 

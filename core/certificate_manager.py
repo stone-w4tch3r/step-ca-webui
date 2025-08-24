@@ -856,6 +856,39 @@ WantedBy=timers.target""",
             )
             raise e
 
+    async def get_intermediate_certificate_async(self, trace_id: str = None) -> str:
+        """Get intermediate certificate from CA"""
+        try:
+            # Try to read from Step-CA Docker volume first
+            try:
+                with open('/home/step/certs/intermediate_ca.crt', 'r') as f:
+                    return f.read()
+            except FileNotFoundError:
+                pass
+            
+            # Fallback to HTTP API
+            try:
+                intermediate_url = self.step_ca_url + '/1.0/sign'
+                async with httpx.AsyncClient(verify=False, timeout=10.0) as client:
+                    response = await client.get(intermediate_url)
+                    if response.status_code == 200:
+                        # This endpoint might not return the intermediate cert directly
+                        # So we'll use the file approach as primary
+                        pass
+            except Exception:
+                pass
+            
+            # If all else fails, raise an error
+            raise Exception("Unable to retrieve intermediate certificate")
+            
+        except Exception as e:
+            self._logger.log(
+                LogSeverity.ERROR,
+                f"Failed to get intermediate certificate: {str(e)}",
+                CommandInfo(command="get_intermediate_certificate", output=str(e), exit_code=1, action="GET_INTERMEDIATE_CERT")
+            )
+            raise e
+
 
 class _Commands:
     def __init__(self, step_ca_url: str):

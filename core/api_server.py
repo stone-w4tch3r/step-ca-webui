@@ -294,6 +294,20 @@ class APIServer:
                 self._logger.log(LogSeverity.ERROR, f"Failed to get root certificate: {str(e)}")
                 raise HTTPException(status_code=500, detail="Failed to retrieve root certificate")
 
+        @self.App.get("/ca/intermediate")
+        async def get_intermediate_certificate():
+            """Download the CA intermediate certificate"""
+            try:
+                intermediate_cert = await self._cert_manager.get_intermediate_certificate_async()
+                return Response(
+                    content=intermediate_cert,
+                    media_type="application/x-pem-file",
+                    headers={"Content-Disposition": "attachment; filename=intermediate_ca.crt"}
+                )
+            except Exception as e:
+                self._logger.log(LogSeverity.ERROR, f"Failed to get intermediate certificate: {str(e)}")
+                raise HTTPException(status_code=500, detail="Failed to retrieve intermediate certificate")
+
         @self.App.get("/acme/config", response_model=ACMEClientConfigDTO)
         async def get_acme_config():
             """Get ACME client configuration examples"""

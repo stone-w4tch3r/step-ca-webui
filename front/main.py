@@ -229,6 +229,21 @@ async def proxy_ca_root():
         except Exception as e:
             raise HTTPException(status_code=500, detail="Failed to retrieve root certificate")
 
+@app.get("/api/ca/intermediate")
+async def proxy_ca_intermediate():
+    """Proxy intermediate certificate download to core API"""
+    import httpx
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/ca/intermediate")
+            return Response(
+                content=response.content,
+                media_type="application/x-pem-file",
+                headers={"Content-Disposition": "attachment; filename=intermediate_ca.crt"}
+            )
+        except Exception as e:
+            raise HTTPException(status_code=500, detail="Failed to retrieve intermediate certificate")
+
 @app.get("/api/acme/config")
 async def proxy_acme_config():
     """Proxy ACME configuration to core API"""
