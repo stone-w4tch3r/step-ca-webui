@@ -23,6 +23,7 @@ services:
             - DOCKER_STEPCA_INIT_DNS_NAMES=${CA_DNS_NAMES:-localhost,step-ca,ca.local}
             - DOCKER_STEPCA_INIT_REMOTE_MANAGEMENT=true
             - DOCKER_STEPCA_INIT_ACME=true
+            - DOCKER_STEPCA_INIT_PASSWORD=StepCA-Secure-Password-2024
         volumes:
             - step_ca_data:/home/step
         ports:
@@ -52,14 +53,8 @@ services:
         volumes:
             - .:/app
             - step_ca_data:/home/step:ro
-        command: >
-            bash -c "
-            apt-get update && apt-get install -y curl &&
-            curl -LO https://dl.smallstep.com/gh-release/cli/docs-cli-install/v0.25.0/step-cli_0.25.0_amd64.deb &&
-            dpkg -i step-cli_0.25.0_amd64.deb &&
-            pip install --no-cache-dir -r requirements.txt &&
-            python -m core.main
-            "
+            - ./ca_password.txt:/home/step/secrets/password:ro
+        command: bash /app/startup.sh
 
     frontend:
         image: python:3.11-slim
