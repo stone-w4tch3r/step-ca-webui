@@ -13,21 +13,35 @@ rectangle "Host System" {
   [Reverse Proxy] as proxy
   
   DOCKER_NETWORK "Docker Network" {
-    package "Frontend Container" as frontend {
+    package "Frontend Container (Port 8001)" as frontend {
       [FastAPI Web Server]
       [Jinja2 Templates]
       [Static Assets]
+      [API Proxy Layer]
     }
     
-    package "Core API Container" as coreapi {
+    package "Core API Container (Port 5000)" as coreapi {
       [FastAPI API Server]
       [Certificate Manager]
       [CLI Wrapper]
-      [DB Logger]
+      [DB Logger Interface]
+      [Operation Lock Manager]
+      [Trace ID Handler]
     }
     
-    package "Database Container" as database {
+    package "Database Container (Port 5432)" as database {
       [PostgreSQL]
+      [certificates table]
+      [eab_credentials table]
+      [certificate_renewals table]
+      [log_entries table]
+    }
+    
+    package "Step-CA Container (Port 9000)" as stepca {
+      [Step-CA Server]
+      [ACME Protocol]
+      [Certificate Authority]
+      [Fixed Admin Password]
     }
   }
   
@@ -36,16 +50,18 @@ rectangle "Host System" {
 
 user -down-> internet
 internet -down-> proxy
-proxy -down-> frontend : Port 8000
+proxy -down-> frontend : HTTPS (Port 8001)
 
 frontend -right-> coreapi : HTTP API calls (Port 5000)
-coreapi -down-> database : SQL connections
+coreapi -down-> database : SQL connections with full persistence
 coreapi -down-> stepcacli : CLI commands
+coreapi -right-> stepca : HTTP API calls
 
 note right of proxy : Optional HTTPS & Load Balancing
-note right of frontend : UX Flows: Get Started, ACME, CSR Sign, Renewal, Revocation
-note right of coreapi : Enhanced API with 8+ new endpoints
-note right of database : Audit logs & application state
-note right of stepcacli : Step-CA CLI integration
+note right of frontend : Complete UX Flows: Get Started, ACME, CSR Sign, Renewal, Revocation, Dashboard, Diagnostics, Logs
+note right of coreapi : Full API with 15+ endpoints, database persistence, renewal tracking
+note right of database : Complete schema: certificates, EAB credentials, renewal history, audit logs
+note right of stepca : Step-CA with fixed admin password, ACME integration
+note right of stepcacli : Enhanced CLI integration with database operations
 
 @enduml

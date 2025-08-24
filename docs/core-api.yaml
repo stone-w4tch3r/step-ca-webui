@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
     title: Step-CA Management API
-    description: API for managing step-ca Certificate Authority
-    version: 0.0.1
+    description: Complete API for managing step-ca Certificate Authority with full database persistence
+    version: 1.0.0
 paths:
     /certificates:
         get:
@@ -38,6 +38,78 @@ paths:
                     content:
                         text/plain:
                             example: An unexpected error occurred
+
+    /certificates/{cert_id}:
+        get:
+            summary: Get Certificate Details
+            operationId: get_certificate_detail
+            parameters:
+                -   name: cert_id
+                    in: path
+                    required: true
+                    schema:
+                        type: string
+                        title: Certificate ID
+            responses:
+                '200':
+                    description: Certificate details retrieved successfully
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/CertificateDetailDTO'
+                '404':
+                    description: Certificate not found
+                '500':
+                    description: Internal Server Error
+
+    /certificates/{cert_id}/download:
+        get:
+            summary: Download Certificate
+            operationId: download_certificate
+            parameters:
+                -   name: cert_id
+                    in: path
+                    required: true
+                    schema:
+                        type: string
+                        title: Certificate ID
+            responses:
+                '200':
+                    description: Certificate file
+                    content:
+                        application/x-pem-file:
+                            schema:
+                                type: string
+                                format: binary
+                '404':
+                    description: Certificate not found
+                '500':
+                    description: Internal Server Error
+
+    /certificates/{cert_id}/download-key:
+        get:
+            summary: Download Private Key
+            operationId: download_private_key
+            parameters:
+                -   name: cert_id
+                    in: path
+                    required: true
+                    schema:
+                        type: string
+                        title: Certificate ID
+            responses:
+                '200':
+                    description: Private key file
+                    content:
+                        application/x-pem-file:
+                            schema:
+                                type: string
+                                format: binary
+                '404':
+                    description: Private key not found
+                '500':
+                    description: Internal Server Error
+
     /certificates/generate:
         post:
             summary: Generate Certificate
@@ -76,6 +148,7 @@ paths:
                     content:
                         text/plain:
                             example: An unexpected error occurred
+
     /certificates/renew:
         post:
             summary: Renew Certificate
@@ -98,9 +171,6 @@ paths:
                 -   name: preview
                     in: query
                     required: true
-                    schema:
-                        type: boolean
-                        title: Preview
             responses:
                 '200':
                     description: Successful Response

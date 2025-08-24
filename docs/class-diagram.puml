@@ -15,6 +15,17 @@ package "Shared Components" {
     + __init__(connection_string)
     + log(severity, message, trace_id, command_info)
     + get_logs(filters)
+    + insert_certificate(cert_data)
+    + get_certificate(cert_id)
+    + list_certificates()
+    + update_certificate_status(cert_id, status, reason, date)
+    + insert_eab_credentials(eab_data)
+    + get_eab_credentials(kid)
+    + update_eab_usage(kid)
+    + deactivate_eab_credentials(kid)
+    + insert_certificate_renewal(renewal_data)
+    + get_certificate_renewals(cert_id)
+    + get_expiring_certificates(days_threshold)
   }
 
   class Logger {
@@ -51,40 +62,116 @@ package "Shared Components" {
   LogEntryModel --> CommandInfo : contains
 }
 
+package "Database Models" {
+  class CertificateModel {
+    + id: str
+    + name: str
+    + status: str
+    + expiration_date: DateTime
+    + certificate_content: Text
+    + certificate_chain: Text
+    + private_key: Text
+    + csr_content: Text
+    + subject_alternative_names: Array
+    + key_usage: Array
+    + extended_key_usage: Array
+    + revocation_reason: str
+    + revocation_date: DateTime
+    + created_at: DateTime
+    + updated_at: DateTime
+  }
+
+  class EABCredentialsModel {
+    + id: int
+    + kid: str
+    + hmac_key: Text
+    + description: Text
+    + created_at: DateTime
+    + updated_at: DateTime
+    + is_active: Boolean
+    + last_used: DateTime
+    + usage_count: int
+  }
+
+  class CertificateRenewalModel {
+    + id: int
+    + certificate_id: str
+    + renewal_date: DateTime
+    + previous_expiry: DateTime
+    + new_expiry: DateTime
+    + renewal_duration: int
+    + renewal_method: str
+    + renewal_status: str
+    + renewal_command: Text
+    + renewal_output: Text
+    + error_message: Text
+    + renewed_by: str
+    + trace_id: str
+    + created_at: DateTime
+    + updated_at: DateTime
+  }
+
+  DBLogger --> CertificateModel : manages
+  DBLogger --> EABCredentialsModel : manages
+  DBLogger --> CertificateRenewalModel : manages
+}
+
 package "API Models" {
   class CertificateDTO {
-    + serial: str
-    + subject: str
-    + issuer: str
-    + not_before: datetime
-    + not_after: datetime
+    + id: str
+    + name: str
     + status: str
+    + expiration_date: datetime
+    + issuer: str
   }
 
   class CAStatusDTO {
     + status: str
     + version: str
-    + uptime: str
+    + url: str
     + root_fingerprint: str
+    + bootstrap_command: str
   }
 
   class EABCredentialsDTO {
-    + key_id: str
-    + hmac_key: str
-    + provisioner: str
+    + kid: str
+    + hmacKey: str
+    + createdAt: datetime
+    + description: str
   }
 
   class CSRSignResult {
+    + success: bool
+    + message: str
     + certificate: str
-    + certificate_chain: str
-    + ott_token: str
-    + expires_at: datetime
+    + certificateChain: str
+    + ott: str
+    + logEntryId: Optional[int]
   }
 
   class RevocationRequest {
-    + serial_number: str
-    + reason_code: int
+    + certificate_id: str
+    + reason: str
     + passive: bool
+  }
+
+  class CertificateDetailDTO {
+    + id: str
+    + name: str
+    + status: str
+    + expiration_date: datetime
+    + certificate_content: str
+    + certificate_chain: str
+    + private_key: str
+    + revocation_reason: Optional[str]
+    + revocation_date: Optional[datetime]
+  }
+
+  class RenewConfigDTO {
+    + renewCommand: str
+    + systemdService: str
+    + systemdTimer: str
+    + cronExample: str
   }
 }
 
@@ -99,6 +186,8 @@ package "Frontend Container" {
     + route_renewal()
     + route_revocation()
     + route_logs()
+    + route_certificate_detail()
+    + api_proxy_endpoints()
   }
 
   class APIClient {
@@ -110,6 +199,9 @@ package "Frontend Container" {
     + get_renew_config()
     + revoke_certificate_enhanced()
     + get_logs()
+    + get_certificate_detail()
+    + download_certificate()
+    + download_private_key()
   }
 
   FastAPIWebServer --> APIClient : uses
@@ -121,12 +213,18 @@ package "Core API Container" {
     + route_certificates()
     + route_ca_status()
     + route_ca_root()
+    + route_ca_intermediate()
     + route_acme_eab()
     + route_acme_config()
     + route_sign_csr()
     + route_renew_config()
     + route_revoke_enhanced()
     + route_logs()
+    + route_certificate_detail()
+    + route_download_certificate()
+    + route_download_private_key()
+    + route_certificate_renewals()
+    + route_expiring_certificates()
   }
 
   interface ICertificateManager {
@@ -136,26 +234,53 @@ package "Core API Container" {
     + revoke_certificate()
     + get_ca_status()
     + get_root_certificate()
+    + get_intermediate_certificate()
     + create_eab_credentials()
     + get_acme_client_configs()
     + sign_csr()
     + get_renew_config()
     + revoke_certificate_enhanced()
+    + get_certificate_detail()
+    + download_certificate()
+    + download_private_key()
   }
 
   class CertificateManager {
     - cli_wrapper: CLIWrapper
     - logger: Logger
+    - _db_enabled: bool
+    - _signed_certificates: dict
     + list_certificates()
     + generate_certificate()
     + renew_certificate()
     + revoke_certificate()
     + get_ca_status()
     + get_root_certificate()
+    + get_intermediate_certificate()
     + create_eab_credentials()
     + get_acme_client_configs()
     + sign_csr()
     + get_renew_config()
+    + revoke_certificate_enhanced()
+    + get_certificate_detail()
+    + download_certificate()
+    + download_private_key()
+    - _add_signed_certificate()
+    - _extract_csr_common_name()
+    - _parse_certificate_expiry()
+  }
+
+  class _Commands {
+    - step_ca_url: str
+    + list_certificates()
+    + generate_certificate()
+    + renew_certificate()
+    + revoke_certificate()
+    + get_ca_health()
+    + get_root_certificate()
+    + create_eab_credentials()
+    + generate_ott()
+    + sign_csr()
     + revoke_certificate_enhanced()
   }
 
@@ -163,11 +288,15 @@ package "Core API Container" {
   CertificateManager ..|> ICertificateManager : implements
   CertificateManager --> CLIWrapper : uses
   CertificateManager --> Logger : uses
+  CertificateManager --> _Commands : uses
 }
 
 package "Database" {
   class PostgreSQL {
     + log_entries table
+    + certificates table
+    + eab_credentials table
+    + certificate_renewals table
     + command_logs view
   }
 }
@@ -178,7 +307,8 @@ package "Host System" {
 }
 
 CLIWrapper --> stepca : executes commands
-DBLogger --> PostgreSQL : stores logs
+DBLogger --> PostgreSQL : stores all data
 APIClient ..> FastAPIServer : HTTP API calls
+CertificateManager --> PostgreSQL : full persistence
 
 @enduml
