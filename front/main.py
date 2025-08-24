@@ -311,6 +311,32 @@ async def create_acme_eab(description: str = None):
         except Exception as e:
             return {"success": False, "message": f"Failed to create EAB credentials: {str(e)}"}
 
+@app.get("/api/acme/eab")
+async def list_acme_eab():
+    """List ACME EAB credentials"""
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/acme/eab")
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return {"success": False, "message": f"Core API error: {response.status_code}"}
+        except Exception as e:
+            return {"success": False, "message": f"Failed to list EAB credentials: {str(e)}"}
+
+@app.delete("/api/acme/eab/{kid}")
+async def deactivate_acme_eab(kid: str):
+    """Deactivate ACME EAB credentials"""
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.delete(f"{API_BASE_URL}/acme/eab/{kid}")
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return {"success": False, "message": f"Core API error: {response.status_code}"}
+        except Exception as e:
+            return {"success": False, "message": f"Failed to deactivate EAB credentials: {str(e)}"}
+
 @app.get("/api/diagnostics/health")
 async def get_diagnostics_health():
     """Get health status for all services"""

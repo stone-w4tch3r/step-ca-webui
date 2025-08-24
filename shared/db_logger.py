@@ -1,5 +1,6 @@
 import os
 from typing import List, Optional
+from datetime import datetime
 
 from pydantic import BaseModel, Field
 from sqlalchemy import (
@@ -14,6 +15,7 @@ from sqlalchemy import (
     text,
     Text,
     ARRAY,
+    Boolean,
 )
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
@@ -276,4 +278,85 @@ class DBLogger(IDBLogger):
                 return False
         except Exception as e:
             print(f"Error updating certificate status: {e}")
+            return False
+
+    def insert_eab_credentials(self, eab_data: dict) -> bool:
+        """Insert new EAB credentials into the database"""
+        try:
+            with self.Session() as session:
+                db_eab = EABCredentialsModel(**eab_data)
+                session.add(db_eab)
+                session.commit()
+                return True
+        except Exception as e:
+            print(f"Error inserting EAB credentials: {e}")
+            return False
+
+    def get_eab_credentials(self, kid: str = None) -> List[dict]:
+        """Get EAB credentials from the database"""
+        try:
+            with self.Session() as session:
+                if kid:
+                    db_eab = session.query(EABCredentialsModel).filter(EABCredentialsModel.kid == kid).first()
+                    if db_eab:
+                        return [{
+                            "id": db_eab.id,
+                            "kid": db_eab.kid,
+                            "hmac_key": db_eab.hmac_key,
+                            "description": db_eab.description,
+                            "created_at": db_eab.created_at,
+                            "updated_at": db_eab.updated_at,
+                            "is_active": db_eab.is_active,
+                            "last_used": db_eab.last_used,
+                            "usage_count": db_eab.usage_count
+                        }]
+                    return []
+                else:
+                    db_eabs = session.query(EABCredentialsModel).order_by(EABCredentialsModel.created_at.desc()).all()
+                    eabs = []
+                    for db_eab in db_eabs:
+                        eab = {
+                            "id": db_eab.id,
+                            "kid": db_eab.kid,
+                            "hmac_key": db_eab.hmac_key,
+                            "description": db_eab.description,
+                            "created_at": db_eab.created_at,
+                            "updated_at": db_eab.updated_at,
+                            "is_active": db_eab.is_active,
+                            "last_used": db_eab.last_used,
+                            "usage_count": db_eab.usage_count
+                        }
+                        eabs.append(eab)
+                    return eabs
+        except Exception as e:
+            print(f"Error getting EAB credentials: {e}")
+            return []
+
+    def update_eab_usage(self, kid: str) -> bool:
+        """Update EAB credentials usage statistics"""
+        try:
+            with self.Session() as session:
+                db_eab = session.query(EABCredentialsModel).filter(EABCredentialsModel.kid == kid).first()
+                if db_eab:
+                    db_eab.last_used = datetime.now()
+                    db_eab.usage_count += 1
+                    session.commit()
+                    return True
+                return False
+        except Exception as e:
+            print(f"Error updating EAB usage: {e}")
+            return False
+
+    def deactivate_eab_credentials(self, kid: str) -> bool:
+        """Deactivate EAB credentials"""
+        try:
+            with self.Session() as session:
+                db_eab = session.query(EABCredentialsModel).filter(EABCredentialsModel.kid == kid).first()
+                if db_eab:
+                    db_eab.is_active = False
+                    session.commit()
+                    return True
+                return False
+        except Exception as e:
+            print(f"Error deactivating EAB credentials: {e}")
             return False

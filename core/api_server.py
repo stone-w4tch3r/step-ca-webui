@@ -367,6 +367,35 @@ spec:
                 description=eab.description
             )
 
+        @self.App.get("/acme/eab")
+        async def list_eab_credentials():
+            """List all EAB credentials"""
+            try:
+                if hasattr(self._cert_manager._logger, 'db_logger'):
+                    eabs = self._cert_manager._logger.db_logger.get_eab_credentials()
+                    return {"eab_credentials": eabs}
+                else:
+                    return {"eab_credentials": [], "message": "Database not available"}
+            except Exception as e:
+                self._logger.log(LogSeverity.ERROR, f"Failed to list EAB credentials: {str(e)}")
+                raise HTTPException(status_code=500, detail="Failed to retrieve EAB credentials")
+
+        @self.App.delete("/acme/eab/{kid}")
+        async def deactivate_eab_credentials(kid: str):
+            """Deactivate EAB credentials"""
+            try:
+                if hasattr(self._cert_manager._logger, 'db_logger'):
+                    success = self._cert_manager._logger.db_logger.deactivate_eab_credentials(kid)
+                    if success:
+                        return {"message": f"EAB credentials {kid} deactivated successfully"}
+                    else:
+                        raise HTTPException(status_code=404, detail="EAB credentials not found")
+                else:
+                    raise HTTPException(status_code=500, detail="Database not available")
+            except Exception as e:
+                self._logger.log(LogSeverity.ERROR, f"Failed to deactivate EAB credentials: {str(e)}")
+                raise HTTPException(status_code=500, detail="Failed to deactivate EAB credentials")
+
         @self.App.post(
             "/certificates/sign-csr",
             response_model=CSRSignResult,

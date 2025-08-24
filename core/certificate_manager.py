@@ -336,6 +336,29 @@ class CertificateManager(ICertificateManager):
                 CommandInfo(command=command, output=output, exit_code=exit_code, action="CREATE_EAB")
             )
             
+            # Store EAB credentials in database if available
+            if self._db_enabled and success:
+                eab_data = {
+                    "kid": kid,
+                    "hmac_key": hmac_key,
+                    "description": description,
+                    "is_active": True,
+                    "usage_count": 0
+                }
+                db_success = self._logger.db_logger.insert_eab_credentials(eab_data)
+                if db_success:
+                    self._logger.log(
+                        LogSeverity.INFO,
+                        f"EAB credentials stored in database: {kid}",
+                        CommandInfo(command="Store EAB in DB", output="Database insert successful", exit_code=0, action="STORE_EAB_DB")
+                    )
+                else:
+                    self._logger.log(
+                        LogSeverity.WARNING,
+                        f"Failed to store EAB credentials in database: {kid}",
+                        CommandInfo(command="Store EAB in DB", output="Database insert failed", exit_code=1, action="STORE_EAB_DB")
+                    )
+            
             return EABCredentials(
                 kid=kid,
                 hmac_key=hmac_key,
