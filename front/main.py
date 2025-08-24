@@ -139,6 +139,11 @@ async def diagnostics(request: Request):
     """Diagnostics and monitoring page"""
     return templates.TemplateResponse("diagnostics.html.j2", {"request": request})
 
+@app.get("/certificates/{cert_id}", response_class=HTMLResponse)
+async def certificate_detail(request: Request, cert_id: str):
+    """Certificate detail page"""
+    return templates.TemplateResponse("certificate_detail.html.j2", {"request": request, "cert_id": cert_id})
+
 
 @app.post("/api/certificates/{cert_id}/revoke")
 async def api_revoke_certificate(
