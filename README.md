@@ -258,9 +258,17 @@ python -m pytest --cov=core --cov=shared tests/
 
 ### API Documentation
 
-- Core API OpenAPI spec: `docs/core-api.yaml`
-- Interactive API docs: http://localhost:5000/docs
-- Architecture diagrams: `docs/` directory
+- **Core API OpenAPI spec**: `docs/core-api.yaml`
+- **Interactive API docs**: http://localhost:5000/docs
+- **Architecture diagrams**: `docs/` directory
+- **Complete documentation**: `docs/README.md`
+
+#### **PlantUML Diagrams**
+- **`docs/architecture-overview.puml`**: System architecture and component relationships
+- **`docs/class-diagram.puml`**: Class structure and database models
+- **`docs/core-api.yaml`**: Complete OpenAPI 3.1 specification
+
+*See `docs/README.md` for detailed documentation on all diagrams and their usage.*
 
 ## 🔒 Security Considerations
 
