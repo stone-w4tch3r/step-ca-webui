@@ -56,6 +56,20 @@ class CertificateModel(_Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
+class EABCredentialsModel(_Base):
+    __tablename__ = "eab_credentials"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    kid = Column(String, unique=True, nullable=False)
+    hmac_key = Column(Text, nullable=False)
+    description = Column(Text)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now())
+    is_active = Column(Boolean, default=True)
+    last_used = Column(DateTime(timezone=True))
+    usage_count = Column(Integer, default=0)
+
+
 class DbConnectionModel(BaseModel):
     DB_HOST: str = Field(..., min_length=1)
     DB_PORT: int = Field(..., gt=0, lt=65536)
