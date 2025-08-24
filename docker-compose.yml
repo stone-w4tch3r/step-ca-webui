@@ -4,7 +4,7 @@ services:
         environment:
             POSTGRES_DB: ${DB_NAME:-stepca_db}
             POSTGRES_USER: ${DB_USER:-stepca_user}
-            POSTGRES_PASSWORD: ${DB_PASSWORD:-stepca_password}
+            POSTGRES_PASSWORD: ${DB_PASSWORD:-stepca_secure_password}
         volumes:
             - postgres_data:/var/lib/postgresql/data
             - ./init.sql:/docker-entrypoint-initdb.d/init.sql
@@ -15,6 +15,76 @@ services:
             interval: 30s
             timeout: 10s
             retries: 5
+
+    # Redis for Authentik
+    redis:
+        image: redis:alpine
+        command: --save 60 1 --loglevel warning
+        healthcheck:
+            interval: 30s
+            retries: 5
+            start_period: 20s
+            test:
+                - CMD-SHELL
+                - redis-cli ping | grep PONG
+            timeout: 3s
+        restart: unless-stopped
+        volumes:
+            - redis_data:/data
+
+    # Authentik Server
+    authentik-server:
+        image: ghcr.io/goauthentik/server:2025.8.1
+        command: server
+        depends_on:
+            db:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        environment:
+            AUTHENTIK_POSTGRESQL__HOST: db
+            AUTHENTIK_POSTGRESQL__NAME: ${DB_NAME:-stepca_db}
+            AUTHENTIK_POSTGRESQL__PASSWORD: ${DB_PASSWORD:-stepca_secure_password}
+            AUTHENTIK_POSTGRESQL__USER: ${DB_USER:-stepca_user}
+            AUTHENTIK_REDIS__HOST: redis
+            AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+            AUTHENTIK_ERROR_REPORTING__ENABLED: false
+            AUTHENTIK_EMAIL__HOST: localhost
+            AUTHENTIK_EMAIL__PORT: 25
+            AUTHENTIK_EMAIL__USE_TLS: false
+            AUTHENTIK_EMAIL__USE_SSL: false
+            AUTHENTIK_EMAIL__FROM: authentik@localhost
+        ports:
+            - "9001:9000"
+            - "9444:9443"
+        restart: unless-stopped
+        volumes:
+            - ./authentik/media:/media
+            - ./authentik/custom-templates:/templates
+
+    # Authentik Worker
+    authentik-worker:
+        image: ghcr.io/goauthentik/server:2025.8.1
+        command: worker
+        depends_on:
+            db:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        environment:
+            AUTHENTIK_POSTGRESQL__HOST: db
+            AUTHENTIK_POSTGRESQL__NAME: ${DB_NAME:-stepca_db}
+            AUTHENTIK_POSTGRESQL__PASSWORD: ${DB_PASSWORD:-stepca_secure_password}
+            AUTHENTIK_POSTGRESQL__USER: ${DB_USER:-stepca_user}
+            AUTHENTIK_REDIS__HOST: redis
+            AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+        restart: unless-stopped
+        user: root
+        volumes:
+            - /var/run/docker.sock:/var/run/docker.sock
+            - ./authentik/media:/media
+            - ./authentik/certs:/certs
+            - ./authentik/custom-templates:/templates
 
     step-ca:
         image: smallstep/step-ca:latest
@@ -39,10 +109,12 @@ services:
         image: python:3.11-slim
         working_dir: /app
         environment:
-            - DB_CONNECTION_STRING=postgresql://${DB_USER:-stepca_user}:${DB_PASSWORD:-stepca_password}@db:5432/${DB_NAME:-stepca_db}
+            - DB_CONNECTION_STRING=postgresql://${DB_USER:-stepca_user}:${DB_PASSWORD:-stepca_secure_password}@db:5432/${DB_NAME:-stepca_db}
             - STEP_CA_URL=${STEP_CA_URL:-https://step-ca:9000}
             - API_PORT=5000
             - LOG_LEVEL=${LOG_LEVEL:-INFO}
+            - AUTHENTIK_URL=http://authentik-server:9000
+            - AUTHENTIK_TOKEN=${AUTHENTIK_TOKEN}
         ports:
             - "5000:5000"
         depends_on:
@@ -50,6 +122,8 @@ services:
                 condition: service_healthy
             step-ca:
                 condition: service_healthy
+            authentik-server:
+                condition: service_started
         volumes:
             - .:/app
             - step_ca_data:/home/step:ro
@@ -62,10 +136,14 @@ services:
         environment:
             - CORE_API_URL=http://core:5000
             - FRONTEND_PORT=8001
+            - AUTHENTIK_URL=http://authentik-server:9000
+            - AUTHENTIK_CLIENT_ID=${AUTHENTIK_CLIENT_ID}
+            - AUTHENTIK_CLIENT_SECRET=${AUTHENTIK_CLIENT_SECRET}
         ports:
             - "8001:8001"
         depends_on:
             - core
+            - authentik-server
         volumes:
             - .:/app
         command: >
@@ -77,3 +155,4 @@ services:
 volumes:
     postgres_data:
     step_ca_data:
+    redis_data:

@@ -114,3 +114,28 @@ CREATE TRIGGER update_certificate_renewals_updated_at
 ALTER TABLE certificate_renewals 
 ADD CONSTRAINT fk_certificate_renewals_certificate_id 
 FOREIGN KEY (certificate_id) REFERENCES certificates(id) ON DELETE CASCADE;
+
+-- ============================================================================
+-- AUTHENTIK INTEGRATION
+-- ============================================================================
+
+-- Create Authentik schema for authentication and authorization
+CREATE SCHEMA IF NOT EXISTS authentik;
+
+-- Grant necessary permissions to stepca_user for Authentik schema
+GRANT USAGE ON SCHEMA authentik TO stepca_user;
+GRANT CREATE ON SCHEMA authentik TO stepca_user;
+
+-- Set search path to include both schemas
+SET search_path TO authentik, public;
+
+-- Note: Authentik will automatically create all necessary tables in the authentik schema
+-- when the service starts. This includes:
+-- - User management (core_user, core_group, core_application)
+-- - OAuth2/OIDC providers (providers_oauth2_oauth2provider)
+-- - Authentication flows and policies
+-- - And many more security-related tables
+
+-- The stepca_user will have access to both:
+-- - public schema (Step-CA WebUI tables)
+-- - authentik schema (Authentik's authentication tables)
