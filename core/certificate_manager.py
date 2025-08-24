@@ -322,49 +322,61 @@ class CertificateManager(ICertificateManager):
     def create_eab_credentials(self, description: Optional[str] = None, trace_id: str = None) -> EABCredentials:
         """Create External Account Binding credentials for ACME"""
         with operation_lock_manager.acquire_lock(OperationType.EAB_CREATION, trace_id=trace_id):
-            # Generate EAB credentials
-            kid = base64.urlsafe_b64encode(secrets.token_bytes(16)).decode().rstrip('=')
-            hmac_key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
-            
-            command = self._commands.create_eab_credentials(kid, hmac_key, description)
-            output, exit_code = self._cli_wrapper.execute_command(command)
-            
-            success = exit_code == 0
-            self._logger.log(
-                LogSeverity.INFO if success else LogSeverity.ERROR,
-                f"EAB credentials {'created' if success else 'creation failed'}: {kid}",
-                CommandInfo(command=command, output=output, exit_code=exit_code, action="CREATE_EAB")
-            )
-            
-            # Store EAB credentials in database if available
-            if self._db_enabled and success:
-                eab_data = {
-                    "kid": kid,
-                    "hmac_key": hmac_key,
-                    "description": description,
-                    "is_active": True,
-                    "usage_count": 0
-                }
-                db_success = self._logger.db_logger.insert_eab_credentials(eab_data)
-                if db_success:
-                    self._logger.log(
-                        LogSeverity.INFO,
-                        f"EAB credentials stored in database: {kid}",
-                        CommandInfo(command="Store EAB in DB", output="Database insert successful", exit_code=0, action="STORE_EAB_DB")
-                    )
+            try:
+                # Generate EAB credentials locally (Step-CA doesn't have CLI for this)
+                kid = base64.urlsafe_b64encode(secrets.token_bytes(16)).decode().rstrip('=')
+                hmac_key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
+                
+                # Log the creation
+                self._logger.log(
+                    LogSeverity.INFO,
+                    f"EAB credentials created locally: {kid}",
+                    CommandInfo(command="Local EAB generation", output=f"Generated KID: {kid}, HMAC: {hmac_key[:8]}...", exit_code=0, action="CREATE_EAB")
+                )
+                
+                # Store EAB credentials in database if available
+                if self._db_enabled:
+                    eab_data = {
+                        "kid": kid,
+                        "hmac_key": hmac_key,
+                        "description": description,
+                        "is_active": True,
+                        "usage_count": 0
+                    }
+                    db_success = self._logger.db_logger.insert_eab_credentials(eab_data)
+                    if db_success:
+                        self._logger.log(
+                            LogSeverity.INFO,
+                            f"EAB credentials stored in database: {kid}",
+                            CommandInfo(command="Store EAB in DB", output="Database insert successful", exit_code=0, action="STORE_EAB_DB")
+                        )
+                    else:
+                        self._logger.log(
+                            LogSeverity.WARNING,
+                            f"Failed to store EAB credentials in database: {kid}",
+                            CommandInfo(command="Store EAB in DB", output="Database insert failed", exit_code=1, action="STORE_EAB_DB")
+                        )
                 else:
                     self._logger.log(
                         LogSeverity.WARNING,
-                        f"Failed to store EAB credentials in database: {kid}",
-                        CommandInfo(command="Store EAB in DB", output="Database insert failed", exit_code=1, action="STORE_EAB_DB")
+                        f"Database not available, EAB credentials not persisted: {kid}",
+                        CommandInfo(command="Store EAB in DB", output="Database not available", exit_code=0, action="STORE_EAB_DB")
                     )
-            
-            return EABCredentials(
-                kid=kid,
-                hmac_key=hmac_key,
-                created_at=datetime.now(),
-                description=description
-            )
+                
+                return EABCredentials(
+                    kid=kid,
+                    hmac_key=hmac_key,
+                    created_at=datetime.now(),
+                    description=description
+                )
+                
+            except Exception as e:
+                self._logger.log(
+                    LogSeverity.ERROR,
+                    f"Failed to create EAB credentials: {str(e)}",
+                    CommandInfo(command="Create EAB", output=str(e), exit_code=1, action="CREATE_EAB")
+                )
+                raise
 
     def get_acme_client_configs(self, trace_id: str = None) -> ACMEClientConfigs:
         """Get ACME client configurations for different tools"""
