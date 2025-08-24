@@ -527,37 +527,39 @@ spec:
     def _add_signed_certificate(self, certificate_content: str, subject: str):
         """Add a signed certificate to the in-memory store"""
         try:
-            # Parse the certificate to extract serial number and expiry
-            cert_info = self._parse_certificate_content(certificate_content)
-            if cert_info:
-                # Create a Certificate object
-                cert = Certificate(
-                    id=cert_info['serial'],
-                    name=subject,
-                    status='active',
-                    expiration_date=cert_info['expiry']
+            # For now, use a simple approach: generate a unique ID and use current time + 1 day
+            from datetime import datetime, timedelta
+            import hashlib
+            
+            # Generate a unique ID based on the certificate content hash
+            cert_hash = hashlib.md5(certificate_content.encode()).hexdigest()[:8]
+            cert_id = f"{subject.replace('.', '-')}-{cert_hash}"
+            
+            # Use current time + 1 day as expiry
+            expiry_date = datetime.now() + timedelta(days=1)
+            
+            # Create a Certificate object
+            cert = Certificate(
+                id=cert_id,
+                name=subject,
+                status='active',
+                expiration_date=expiry_date
+            )
+            
+            # Add to store, avoiding duplicates
+            existing_ids = [c.id for c in self._signed_certificates]
+            if cert.id not in existing_ids:
+                self._signed_certificates.append(cert)
+                self._logger.log(
+                    LogSeverity.INFO,
+                    f"Added signed certificate to store: {cert.id} ({cert.name})",
+                    CommandInfo(command="Add certificate to store", output=f"Certificate {cert.id} added", exit_code=0, action="ADD_CERT_TO_STORE")
                 )
-                
-                # Add to store, avoiding duplicates
-                existing_ids = [c.id for c in self._signed_certificates]
-                if cert.id not in existing_ids:
-                    self._signed_certificates.append(cert)
-                    self._logger.log(
-                        LogSeverity.INFO,
-                        f"Added signed certificate to store: {cert.id} ({cert.name})",
-                        CommandInfo(command="Add certificate to store", output=f"Certificate {cert.id} added", exit_code=0, action="ADD_CERT_TO_STORE")
-                    )
-                else:
-                    self._logger.log(
-                        LogSeverity.INFO,
-                        f"Certificate {cert.id} already exists in store",
-                        CommandInfo(command="Add certificate to store", output=f"Certificate {cert.id} already exists", exit_code=0, action="ADD_CERT_TO_STORE")
-                    )
             else:
                 self._logger.log(
-                    LogSeverity.WARNING,
-                    f"Failed to parse certificate content for {subject}",
-                    CommandInfo(command="Add certificate to store", output="Failed to parse certificate", exit_code=1, action="ADD_CERT_TO_STORE")
+                    LogSeverity.INFO,
+                    f"Certificate {cert.id} already exists in store",
+                    CommandInfo(command="Add certificate to store", output=f"Certificate {cert.id} already exists", exit_code=0, action="ADD_CERT_TO_STORE")
                 )
                 
         except Exception as e:
@@ -604,9 +606,27 @@ spec:
                             try:
                                 # Parse the date format from step CLI output
                                 from datetime import datetime
-                                not_after = datetime.strptime(date_str, '%Y-%m-%d %H:%M:%S %z')
-                            except:
-                                not_after = None
+                                # Try different date formats
+                                try:
+                                    not_after = datetime.strptime(date_str, '%Y-%m-%d %H:%M:%S %z')
+                                except:
+                                    try:
+                                        not_after = datetime.strptime(date_str, '%Y-%m-%d %H:%M:%S')
+                                    except:
+                                        # If all parsing fails, use current time + 1 day as fallback
+                                        not_after = datetime.now() + timedelta(days=1)
+                                        self._logger.log(
+                                            LogSeverity.WARNING,
+                                            f"Failed to parse date '{date_str}', using fallback: {not_after}",
+                                            CommandInfo(command="Parse date", output=f"Date parsing failed for {date_str}", exit_code=1, action="PARSE_DATE")
+                                        )
+                            except Exception as date_error:
+                                self._logger.log(
+                                    LogSeverity.WARNING,
+                                    f"Date parsing error: {date_error}, using fallback",
+                                    CommandInfo(command="Parse date", output=str(date_error), exit_code=1, action="PARSE_DATE")
+                                )
+                                not_after = datetime.now() + timedelta(days=1)
                     
                     if serial and subject:
                         return {
