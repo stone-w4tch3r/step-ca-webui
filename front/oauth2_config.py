@@ -15,11 +15,11 @@ class OAuth2Config:
         self.redirect_uri = os.getenv("OAUTH2_REDIRECT_URI", "http://localhost:8001/auth/callback")
         self.scope = os.getenv("OAUTH2_SCOPE", "openid profile email")
         
-        # OAuth2 endpoints - use proper OAuth2 endpoints instead of flow URLs
+        # OAuth2 endpoints - use internal Docker network for backend calls, external for frontend redirects
         self.authorization_endpoint = f"{self.authentik_url}/application/o/authorize/"
-        self.token_endpoint = f"{self.authentik_url}/application/o/token/"
-        self.userinfo_endpoint = f"{self.authentik_url}/application/o/userinfo/"
-        self.jwks_endpoint = f"{self.authentik_url}/application/o/stepca-webui/jwks/"
+        self.token_endpoint = "http://authentik-server:9000/application/o/token/"
+        self.userinfo_endpoint = "http://authentik-server:9000/application/o/userinfo/"
+        self.jwks_endpoint = "http://authentik-server:9000/application/o/stepca-webui/jwks/"
         
         # Session configuration
         self.session_secret = os.getenv("SESSION_SECRET", "your-super-secret-session-key-change-this")
