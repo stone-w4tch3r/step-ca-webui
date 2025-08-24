@@ -54,3 +54,27 @@ CREATE TRIGGER update_certificates_updated_at
     BEFORE UPDATE ON certificates 
     FOR EACH ROW 
     EXECUTE FUNCTION update_updated_at_column();
+
+-- Create EAB credentials table for ACME integration
+CREATE TABLE IF NOT EXISTS eab_credentials (
+    id SERIAL PRIMARY KEY,
+    kid VARCHAR(255) UNIQUE NOT NULL,
+    hmac_key TEXT NOT NULL,
+    description TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    is_active BOOLEAN DEFAULT TRUE,
+    last_used TIMESTAMP WITH TIME ZONE,
+    usage_count INTEGER DEFAULT 0
+);
+
+-- Create indexes for EAB credentials
+CREATE INDEX IF NOT EXISTS idx_eab_credentials_kid ON eab_credentials(kid);
+CREATE INDEX IF NOT EXISTS idx_eab_credentials_active ON eab_credentials(is_active);
+CREATE INDEX IF NOT EXISTS idx_eab_credentials_created ON eab_credentials(created_at);
+
+-- Create trigger to update updated_at for EAB credentials
+CREATE TRIGGER update_eab_credentials_updated_at 
+    BEFORE UPDATE ON eab_credentials 
+    FOR EACH ROW 
+    EXECUTE FUNCTION update_updated_at_column();

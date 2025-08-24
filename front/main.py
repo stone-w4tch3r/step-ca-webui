@@ -144,6 +144,42 @@ async def certificate_detail(request: Request, cert_id: str):
     """Certificate detail page"""
     return templates.TemplateResponse("certificate_detail.html.j2", {"request": request, "cert_id": cert_id})
 
+@app.get("/api/certificates/{cert_id}/download")
+async def api_download_certificate(cert_id: str):
+    """Proxy route to download certificate from core API"""
+    import httpx
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/certificates/{cert_id}/download")
+            if response.status_code == 200:
+                return Response(
+                    content=response.content,
+                    media_type="application/x-pem-file",
+                    headers={"Content-Disposition": f"attachment; filename={cert_id}.crt"}
+                )
+            else:
+                raise HTTPException(status_code=response.status_code, detail=response.text)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/certificates/{cert_id}/download-key")
+async def api_download_private_key(cert_id: str):
+    """Proxy route to download private key from core API"""
+    import httpx
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/certificates/{cert_id}/download-key")
+            if response.status_code == 200:
+                return Response(
+                    content=response.content,
+                    media_type="application/x-pem-file",
+                    headers={"Content-Disposition": f"attachment; filename={cert_id}.key"}
+                )
+            else:
+                raise HTTPException(status_code=response.status_code, detail=response.text)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.post("/api/certificates/{cert_id}/revoke")
 async def api_revoke_certificate(

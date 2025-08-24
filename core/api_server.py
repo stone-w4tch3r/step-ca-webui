@@ -441,6 +441,40 @@ spec:
                 self._logger.log(LogSeverity.ERROR, f"Failed to get certificate detail: {str(e)}")
                 raise HTTPException(status_code=500, detail="Failed to retrieve certificate details")
 
+        @self.App.get("/certificates/{cert_id}/download")
+        async def download_certificate(cert_id: str):
+            """Download the certificate file"""
+            try:
+                certificate_data = self._cert_manager.download_certificate(cert_id)
+                if certificate_data:
+                    return Response(
+                        content=certificate_data['certificate_content'],
+                        media_type="application/x-pem-file",
+                        headers={"Content-Disposition": f"attachment; filename={cert_id}.crt"}
+                    )
+                else:
+                    raise HTTPException(status_code=404, detail="Certificate not found")
+            except Exception as e:
+                self._logger.log(LogSeverity.ERROR, f"Failed to download certificate: {str(e)}")
+                raise HTTPException(status_code=500, detail="Failed to download certificate")
+
+        @self.App.get("/certificates/{cert_id}/download-key")
+        async def download_private_key(cert_id: str):
+            """Download the private key file"""
+            try:
+                key_data = self._cert_manager.download_private_key(cert_id)
+                if key_data:
+                    return Response(
+                        content=key_data['private_key'],
+                        media_type="application/x-pem-file",
+                        headers={"Content-Disposition": f"attachment; filename={cert_id}.key"}
+                    )
+                else:
+                    raise HTTPException(status_code=404, detail="Private key not found")
+            except Exception as e:
+                self._logger.log(LogSeverity.ERROR, f"Failed to download private key: {str(e)}")
+                raise HTTPException(status_code=500, detail="Failed to download private key")
+
     def _setup_handlers(self):
         @self.App.exception_handler(HTTPException)
         async def custom_http_exception_handler(request: Request, exc: HTTPException):

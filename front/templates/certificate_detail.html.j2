@@ -285,14 +285,56 @@ function formatDate(dateString) {
     }
 }
 
-function downloadCertificate() {
-    // This would download the actual certificate file
-    alert('Certificate download functionality not yet implemented');
+async function downloadCertificate() {
+    try {
+        const certId = window.location.pathname.split('/').pop();
+        const response = await fetch(`/api/certificates/${certId}/download`);
+        
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
+        const blob = await response.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${certId}.crt`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.URL.revokeObjectURL(url);
+        
+        showSuccess('Certificate downloaded successfully!');
+    } catch (error) {
+        console.error('Error downloading certificate:', error);
+        showError('Failed to download certificate: ' + error.message);
+    }
 }
 
-function downloadPrivateKey() {
-    // This would download the private key file
-    alert('Private key download functionality not yet implemented');
+async function downloadPrivateKey() {
+    try {
+        const certId = window.location.pathname.split('/').pop();
+        const response = await fetch(`/api/certificates/${certId}/download-key`);
+        
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
+        const blob = await response.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${certId}.key`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.URL.revokeObjectURL(url);
+        
+        showSuccess('Private key downloaded successfully!');
+    } catch (error) {
+        console.error('Error downloading private key:', error);
+        showError('Failed to download private key: ' + error.message);
+    }
 }
 
 function goBack() {
@@ -302,6 +344,34 @@ function goBack() {
 function showError(message) {
     const detailsContainer = document.getElementById('certificate-details');
     detailsContainer.innerHTML = `<div class="error">${message}</div>`;
+}
+
+function showSuccess(message) {
+    // Create a temporary success notification
+    const notification = document.createElement('div');
+    notification.className = 'success-notification';
+    notification.textContent = message;
+    notification.style.cssText = `
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        background-color: #10b981;
+        color: white;
+        padding: 15px 20px;
+        border-radius: 5px;
+        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        z-index: 1000;
+        font-weight: 500;
+    `;
+    
+    document.body.appendChild(notification);
+    
+    // Remove after 3 seconds
+    setTimeout(() => {
+        if (notification.parentNode) {
+            notification.parentNode.removeChild(notification);
+        }
+    }, 3000);
 }
 </script>
 {% endblock %}
