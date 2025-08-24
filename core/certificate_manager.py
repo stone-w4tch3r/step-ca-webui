@@ -394,8 +394,22 @@ spec:
         """Sign a Certificate Signing Request"""
         with operation_lock_manager.acquire_lock(OperationType.CSR_SIGNING, trace_id=trace_id):
             try:
-                # Generate OTT (One Time Token) using CLI
-                ott_subject = subject or "temp-csr-signing"
+                # Parse CSR to extract CommonName
+                csr_common_name = self._extract_csr_common_name(csr)
+                if not csr_common_name:
+                    entry_id = self._logger.log(
+                        LogSeverity.ERROR,
+                        "Failed to extract CommonName from CSR",
+                        CommandInfo(command="Parse CSR", output="No CommonName found", exit_code=1, action="PARSE_CSR")
+                    )
+                    return CSRSignResult(
+                        success=False,
+                        message="Failed to extract CommonName from CSR",
+                        log_entry_id=entry_id
+                    )
+                
+                # Generate OTT (One Time Token) using the CSR's CommonName
+                ott_subject = subject or csr_common_name
                 ott_command = self._commands.generate_ott(ott_subject)
                 ott_output, ott_exit_code = self._cli_wrapper.execute_command(ott_command)
                 
@@ -482,6 +496,61 @@ spec:
                     message=f"Unexpected error: {str(e)}",
                     log_entry_id=entry_id
                 )
+
+    def _extract_csr_common_name(self, csr_content: str) -> Optional[str]:
+        """Extract CommonName from CSR content"""
+        try:
+            import tempfile
+            import os
+            
+            # Write CSR to temporary file
+            with tempfile.NamedTemporaryFile(mode='w', suffix='.csr', delete=False) as csr_file:
+                csr_file.write(csr_content)
+                csr_file_path = csr_file.name
+            
+            try:
+                # Use step CLI to inspect the CSR
+                command = f"step certificate inspect {csr_file_path}"
+                output, exit_code = self._cli_wrapper.execute_command(command)
+                
+                if exit_code == 0:
+                    # Parse the output to find CommonName
+                    for line in output.split('\n'):
+                        line = line.strip()
+                        if 'Subject:' in line and 'CN=' in line:
+                            # Extract CommonName from Subject line like "Subject: CN=test.example.com"
+                            try:
+                                # Find CN= part and extract the value
+                                cn_start = line.find('CN=')
+                                if cn_start != -1:
+                                    cn_value = line[cn_start + 3:]  # Skip "CN="
+                                    # If there are more parts, take only the first one
+                                    if ',' in cn_value:
+                                        cn_value = cn_value.split(',')[0]
+                                    return cn_value.strip()
+                            except Exception as parse_error:
+                                self._logger.log(
+                                    LogSeverity.WARNING,
+                                    f"Failed to parse Subject line: {parse_error}",
+                                    CommandInfo(command="Parse Subject", output=line, exit_code=1, action="PARSE_SUBJECT")
+                                )
+                
+                return None
+                
+            finally:
+                # Clean up temporary file
+                try:
+                    os.unlink(csr_file_path)
+                except:
+                    pass
+                    
+        except Exception as e:
+            self._logger.log(
+                LogSeverity.WARNING,
+                f"Failed to extract CSR CommonName: {str(e)}",
+                CommandInfo(command="Extract CSR CommonName", output=str(e), exit_code=1, action="EXTRACT_CSR_CN")
+            )
+            return None
 
     def get_renew_config(self, cert_path: str, trace_id: str = None) -> RenewConfig:
         """Get renewal configuration and systemd units"""
