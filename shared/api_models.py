@@ -144,4 +144,4 @@ class RevocationResult(BaseModel):
     certificateId: str
     revocationDate: datetime
     crlUrl: Optional[str] = None
-    logEntryId: int
+    logEntryId: Optional[int] = None
