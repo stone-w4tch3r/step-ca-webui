@@ -74,17 +74,29 @@ class LogTemplateData(BaseModel):
 @app.get("/auth/login")
 async def login(request: Request):
     """Redirect to Authentik OAuth2 authorization"""
+    print(f"🔐 Login endpoint called")
+    print(f"   OAuth2 configured: {oauth2_config.is_configured}")
+    print(f"   Client ID: {oauth2_config.client_id}")
+    print(f"   Client Secret: {oauth2_config.client_secret[:10]}..." if oauth2_config.client_secret else 'Not set')
+    print(f"   Authentik URL: {oauth2_config.authentik_url}")
+    print(f"   Redirect URI: {oauth2_config.redirect_uri}")
+    
     if not oauth2_config.is_configured:
+        print(f"❌ OAuth2 not configured")
         raise HTTPException(status_code=500, detail="OAuth2 not configured")
     
     # Generate state parameter for security
     state = oauth2_service.generate_state()
+    print(f"✅ Generated state: {state}")
     
     # Store state in session (in production, use secure session management)
     user_sessions[state] = {"state": state, "timestamp": time.time()}
+    print(f"✅ Stored state in session, total sessions: {len(user_sessions)}")
     
     # Redirect to Authentik
     auth_url = oauth2_service.get_authorization_url(state)
+    print(f"🔄 Generated auth URL: {auth_url}")
+    
     return RedirectResponse(url=auth_url)
 
 @app.get("/auth/callback")
