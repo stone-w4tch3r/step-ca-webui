@@ -424,13 +424,40 @@ spec:
         )
         async def get_renew_config():
             """Get renewal configuration and systemd units"""
-            config = self._cert_manager.get_renew_config()
+            # Use default paths for configuration generation
+            config = self._cert_manager.get_renew_config("/etc/step/certs/server.crt")
             return RenewConfigDTO(
                 renewCommand=config.renew_command,
                 systemdService=config.systemd_service,
                 systemdTimer=config.systemd_timer,
                 cronExample=config.cron_example
             )
+
+        @self.App.get("/certificates/renewals")
+        async def get_certificate_renewals(certificate_id: str = None):
+            """Get certificate renewal history"""
+            try:
+                if hasattr(self._cert_manager._logger, 'db_logger'):
+                    renewals = self._cert_manager._logger.db_logger.get_certificate_renewals(certificate_id)
+                    return {"renewals": renewals}
+                else:
+                    return {"renewals": [], "message": "Database not available"}
+            except Exception as e:
+                self._logger.log(LogSeverity.ERROR, f"Failed to get renewal history: {str(e)}")
+                raise HTTPException(status_code=500, detail="Failed to retrieve renewal history")
+
+        @self.App.get("/certificates/expiring")
+        async def get_expiring_certificates(days: int = 7):
+            """Get certificates expiring within specified days"""
+            try:
+                if hasattr(self._cert_manager._logger, 'db_logger'):
+                    expiring = self._cert_manager._logger.db_logger.get_expiring_certificates(days)
+                    return {"expiring_certificates": expiring}
+                else:
+                    return {"expiring_certificates": [], "message": "Database not available"}
+            except Exception as e:
+                self._logger.log(LogSeverity.ERROR, f"Failed to get expiring certificates: {str(e)}")
+                raise HTTPException(status_code=500, detail="Failed to retrieve expiring certificates")
 
         @self.App.post(
             "/certificates/revoke-enhanced",

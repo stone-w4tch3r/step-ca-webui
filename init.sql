@@ -78,3 +78,39 @@ CREATE TRIGGER update_eab_credentials_updated_at
     BEFORE UPDATE ON eab_credentials 
     FOR EACH ROW 
     EXECUTE FUNCTION update_updated_at_column();
+
+-- Create certificate renewal history table
+CREATE TABLE IF NOT EXISTS certificate_renewals (
+    id SERIAL PRIMARY KEY,
+    certificate_id VARCHAR(255) NOT NULL,
+    renewal_date TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    previous_expiry TIMESTAMP WITH TIME ZONE NOT NULL,
+    new_expiry TIMESTAMP WITH TIME ZONE NOT NULL,
+    renewal_duration INTEGER, -- in seconds
+    renewal_method VARCHAR(50) NOT NULL, -- 'manual', 'automated', 'systemd', 'cron', 'docker'
+    renewal_status VARCHAR(50) NOT NULL, -- 'success', 'failed', 'pending'
+    renewal_command TEXT,
+    renewal_output TEXT,
+    error_message TEXT,
+    renewed_by VARCHAR(100), -- user or system that initiated renewal
+    trace_id VARCHAR(255),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Create indexes for certificate renewals
+CREATE INDEX IF NOT EXISTS idx_certificate_renewals_cert_id ON certificate_renewals(certificate_id);
+CREATE INDEX IF NOT EXISTS idx_certificate_renewals_status ON certificate_renewals(renewal_status);
+CREATE INDEX IF NOT EXISTS idx_certificate_renewals_date ON certificate_renewals(renewal_date);
+CREATE INDEX IF NOT EXISTS idx_certificate_renewals_method ON certificate_renewals(renewal_method);
+
+-- Create trigger to update updated_at for certificate renewals
+CREATE TRIGGER update_certificate_renewals_updated_at 
+    BEFORE UPDATE ON certificate_renewals 
+    FOR EACH ROW 
+    EXECUTE FUNCTION update_updated_at_column();
+
+-- Add foreign key constraint to link renewals to certificates
+ALTER TABLE certificate_renewals 
+ADD CONSTRAINT fk_certificate_renewals_certificate_id 
+FOREIGN KEY (certificate_id) REFERENCES certificates(id) ON DELETE CASCADE;

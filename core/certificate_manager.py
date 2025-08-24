@@ -109,25 +109,79 @@ class CertificateManager(ICertificateManager):
 
     def renew_certificate(self, cert_id: str, duration: int, trace_id: str = None) -> CertificateResult:
         with operation_lock_manager.acquire_lock(OperationType.CERTIFICATE_RENEWAL, trace_id=trace_id):
-            command = self.preview_renew_certificate(cert_id, duration)
-            output, exit_code = self._cli_wrapper.execute_command(command)
+            try:
+                # Get current certificate info from database
+                current_cert = None
+                if self._db_enabled:
+                    current_cert = self._logger.db_logger.get_certificate(cert_id)
+                
+                command = self.preview_renew_certificate(cert_id, duration)
+                output, exit_code = self._cli_wrapper.execute_command(command)
 
-            success = exit_code == 0
-            message = "Certificate renewed successfully" if success else "Failed to renew certificate"
+                success = exit_code == 0
+                message = "Certificate renewed successfully" if success else "Failed to renew certificate"
 
-            entry_id = self._logger.log(
-                LogSeverity.INFO if success else LogSeverity.ERROR,
-                message,
-                CommandInfo(command=command, output=output, exit_code=exit_code, action="RENEW_CERT")
-            )
+                entry_id = self._logger.log(
+                    LogSeverity.INFO if success else LogSeverity.ERROR,
+                    message,
+                    CommandInfo(command=command, output=output, exit_code=exit_code, action="RENEW_CERT")
+                )
 
-            return CertificateResult(
-                success=success,
-                message=message,
-                log_entry_id=entry_id,
-                certificate_id=cert_id,
-                new_expiration_date=(datetime.now() + timedelta(seconds=duration))
-            )
+                # Store renewal record in database if available
+                if self._db_enabled and current_cert:
+                    try:
+                        # Calculate new expiry based on duration
+                        new_expiry = datetime.now() + timedelta(seconds=duration) if duration else datetime.now() + timedelta(days=1)
+                        
+                        renewal_data = {
+                            "certificate_id": cert_id,
+                            "previous_expiry": current_cert.get('expiration_date', datetime.now()),
+                            "new_expiry": new_expiry,
+                            "renewal_duration": duration,
+                            "renewal_method": "manual",
+                            "renewal_status": "success" if success else "failed",
+                            "renewal_command": command,
+                            "renewal_output": output,
+                            "error_message": "" if success else output,
+                            "renewed_by": "webui_user",
+                            "trace_id": trace_id
+                        }
+                        
+                        db_success = self._logger.db_logger.insert_certificate_renewal(renewal_data)
+                        if db_success:
+                            self._logger.log(
+                                LogSeverity.INFO,
+                                f"Renewal record stored in database: {cert_id}",
+                                CommandInfo(command="Store renewal in DB", output="Database insert successful", exit_code=0, action="STORE_RENEWAL_DB")
+                            )
+                        else:
+                            self._logger.log(
+                                LogSeverity.WARNING,
+                                f"Failed to store renewal record in database: {cert_id}",
+                                CommandInfo(command="Store renewal in DB", output="Database insert failed", exit_code=1, action="STORE_RENEWAL_DB")
+                            )
+                    except Exception as e:
+                        self._logger.log(
+                            LogSeverity.ERROR,
+                            f"Error storing renewal record: {str(e)}",
+                            CommandInfo(command="Store renewal in DB", output=str(e), exit_code=1, action="STORE_RENEWAL_DB")
+                        )
+
+                return CertificateResult(
+                    success=success,
+                    message=message,
+                    log_entry_id=entry_id,
+                    certificate_id=cert_id,
+                    new_expiration_date=(datetime.now() + timedelta(seconds=duration))
+                )
+                
+            except Exception as e:
+                self._logger.log(
+                    LogSeverity.ERROR,
+                    f"Exception during certificate renewal: {str(e)}",
+                    CommandInfo(command="Renew certificate", output=str(e), exit_code=1, action="RENEW_CERT")
+                )
+                raise
 
     def preview_revoke_certificate(self, cert_id: str, trace_id: str = None) -> str:
         cert_id = self._cli_wrapper.sanitize_input(cert_id)  # TODO: validate cert_id (what format is it?)

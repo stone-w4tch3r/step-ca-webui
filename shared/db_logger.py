@@ -1,6 +1,6 @@
 import os
 from typing import List, Optional
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from pydantic import BaseModel, Field
 from sqlalchemy import (
@@ -70,6 +70,26 @@ class EABCredentialsModel(_Base):
     is_active = Column(Boolean, default=True)
     last_used = Column(DateTime(timezone=True))
     usage_count = Column(Integer, default=0)
+
+
+class CertificateRenewalModel(_Base):
+    __tablename__ = "certificate_renewals"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    certificate_id = Column(String, nullable=False)
+    renewal_date = Column(DateTime(timezone=True), server_default=func.now())
+    previous_expiry = Column(DateTime(timezone=True), nullable=False)
+    new_expiry = Column(DateTime(timezone=True), nullable=False)
+    renewal_duration = Column(Integer)  # in seconds
+    renewal_method = Column(String(50), nullable=False)
+    renewal_status = Column(String(50), nullable=False)
+    renewal_command = Column(Text)
+    renewal_output = Column(Text)
+    error_message = Column(Text)
+    renewed_by = Column(String(100))
+    trace_id = Column(String(255))
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class DbConnectionModel(BaseModel):
@@ -360,3 +380,79 @@ class DBLogger(IDBLogger):
         except Exception as e:
             print(f"Error deactivating EAB credentials: {e}")
             return False
+
+    def insert_certificate_renewal(self, renewal_data: dict) -> bool:
+        """Insert certificate renewal record into the database"""
+        try:
+            with self.Session() as session:
+                db_renewal = CertificateRenewalModel(**renewal_data)
+                session.add(db_renewal)
+                session.commit()
+                return True
+        except Exception as e:
+            print(f"Error inserting certificate renewal: {e}")
+            return False
+
+    def get_certificate_renewals(self, certificate_id: str = None) -> List[dict]:
+        """Get certificate renewal history from the database"""
+        try:
+            with self.Session() as session:
+                if certificate_id:
+                    db_renewals = session.query(CertificateRenewalModel).filter(
+                        CertificateRenewalModel.certificate_id == certificate_id
+                    ).order_by(CertificateRenewalModel.renewal_date.desc()).all()
+                else:
+                    db_renewals = session.query(CertificateRenewalModel).order_by(
+                        CertificateRenewalModel.renewal_date.desc()
+                    ).all()
+                
+                renewals = []
+                for db_renewal in db_renewals:
+                    renewal = {
+                        "id": db_renewal.id,
+                        "certificate_id": db_renewal.certificate_id,
+                        "renewal_date": db_renewal.renewal_date,
+                        "previous_expiry": db_renewal.previous_expiry,
+                        "new_expiry": db_renewal.new_expiry,
+                        "renewal_duration": db_renewal.renewal_duration,
+                        "renewal_method": db_renewal.renewal_method,
+                        "renewal_status": db_renewal.renewal_status,
+                        "renewal_command": db_renewal.renewal_command,
+                        "renewal_output": db_renewal.renewal_output,
+                        "error_message": db_renewal.error_message,
+                        "renewed_by": db_renewal.renewed_by,
+                        "trace_id": db_renewal.trace_id,
+                        "created_at": db_renewal.created_at,
+                        "updated_at": db_renewal.updated_at
+                    }
+                    renewals.append(renewal)
+                return renewals
+        except Exception as e:
+            print(f"Error getting certificate renewals: {e}")
+            return []
+
+    def get_expiring_certificates(self, days_threshold: int = 7) -> List[dict]:
+        """Get certificates that are expiring within the specified days"""
+        try:
+            with self.Session() as session:
+                threshold_date = datetime.now() + timedelta(days=days_threshold)
+                db_certs = session.query(CertificateModel).filter(
+                    CertificateModel.expiration_date <= threshold_date,
+                    CertificateModel.status == 'active'
+                ).all()
+                
+                expiring_certs = []
+                for db_cert in db_certs:
+                    days_until_expiry = (db_cert.expiration_date - datetime.now()).days
+                    cert = {
+                        "id": db_cert.id,
+                        "name": db_cert.name,
+                        "expiration_date": db_cert.expiration_date,
+                        "days_until_expiry": days_until_expiry,
+                        "status": db_cert.status
+                    }
+                    expiring_certs.append(cert)
+                return expiring_certs
+        except Exception as e:
+            print(f"Error getting expiring certificates: {e}")
+            return []
