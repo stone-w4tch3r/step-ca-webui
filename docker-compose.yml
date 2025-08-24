@@ -136,7 +136,7 @@ services:
         environment:
             - CORE_API_URL=http://core:5000
             - FRONTEND_PORT=8001
-            - AUTHENTIK_URL=http://authentik-server:9000
+            - AUTHENTIK_URL=http://localhost:9001
             - AUTHENTIK_CLIENT_ID=${AUTHENTIK_CLIENT_ID}
             - AUTHENTIK_CLIENT_SECRET=${AUTHENTIK_CLIENT_SECRET}
             - OAUTH2_REDIRECT_URI=http://localhost:8001/auth/callback
