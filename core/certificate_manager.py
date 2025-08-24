@@ -940,6 +940,16 @@ WantedBy=timers.target""",
             # Find the certificate in our in-memory store
             for cert in self._signed_certificates:
                 if cert.id == cert_id:
+                    # Check if this certificate has been revoked and get revocation info
+                    revocation_reason = None
+                    revocation_date = None
+                    
+                    # For now, we'll check if the status is revoked and provide default values
+                    # In a real implementation, you'd store this information when revoking
+                    if cert.status == 'revoked':
+                        revocation_reason = 'superseded'  # Default reason for now
+                        revocation_date = cert.expiration_date  # Using expiration date as proxy for now
+                    
                     # Return detailed certificate information
                     return {
                         "id": cert.id,
@@ -951,8 +961,8 @@ WantedBy=timers.target""",
                         "subjectAlternativeNames": None,
                         "keyUsage": None,
                         "extendedKeyUsage": None,
-                        "revocationReason": None,
-                        "revocationDate": None
+                        "revocationReason": revocation_reason,
+                        "revocationDate": revocation_date
                     }
             
             # Certificate not found
