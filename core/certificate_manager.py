@@ -25,60 +25,23 @@ class CertificateManager(ICertificateManager):
         # Use the correct Step-CA URL - Docker service name and port
         self.step_ca_url = os.getenv('STEP_CA_URL', 'https://step-ca:9000')
         self._commands = _Commands(self.step_ca_url)
+        
+        # In-memory certificate store to track signed certificates
+        self._signed_certificates = []
 
     def preview_list_certificates(self, trace_id: str = None) -> str:
         return self._commands.list_certificates()
 
     def list_certificates(self, trace_id: str = None) -> List[Certificate]:
-        """List certificates by parsing audit logs for certificate operations"""
+        """List certificates from the in-memory store"""
         with operation_lock_manager.acquire_lock(OperationType.CERTIFICATE_GENERATION, trace_id=trace_id):
             try:
-                # Get audit logs to extract certificate information from actual signed CSRs
-                logs = self._logger.get_logs(
-                    LogsFilter(commands_only=True, severity=[]),  # Empty list means all severities
-                    Paging(page=1, page_size=1000)  # Get a large number of logs
-                )
-                
-                certificates = []
-                seen_serials = set()  # Track unique certificates
-                
-                # Parse logs to find actual CSR signing operations
-                for log_entry in logs:
-                    if log_entry.command_info and log_entry.command_info.action == 'SIGN_CSR':
-                        try:
-                            # Look for successful CSR signing operations
-                            if 'CSR signed successfully' in log_entry.message:
-                                # Extract certificate information from the log output
-                                cert_info = self._extract_certificate_from_log(log_entry)
-                                if cert_info and cert_info['serial'] not in seen_serials:
-                                    certificates.append(Certificate(
-                                        id=cert_info['serial'],
-                                        name=cert_info['subject'],
-                                        status='active',
-                                        expiration_date=cert_info['expiry']
-                                    ))
-                                    seen_serials.add(cert_info['serial'])
-                                    
-                        except Exception as parse_error:
-                            self._logger.log(
-                                LogSeverity.WARNING,
-                                f"Failed to parse certificate from log entry: {parse_error}",
-                                CommandInfo(command="Parse log entry", output=str(parse_error), exit_code=1, action="PARSE_CERT_LOG")
-                            )
-                            continue
-                
-                # If no certificates found in logs, return empty list
-                if not certificates:
-                    self._logger.log(
-                        LogSeverity.INFO,
-                        "No certificates found in audit logs",
-                        CommandInfo(command="list_certificates", output="No certificates found", exit_code=0, action="LIST_CERTS")
-                    )
-                    return []
+                # Return certificates from our in-memory store
+                certificates = list(self._signed_certificates)  # Create a copy to avoid external modification
                 
                 self._logger.log(
                     LogSeverity.INFO,
-                    f"Successfully listed {len(certificates)} certificates from audit logs",
+                    f"Successfully listed {len(certificates)} certificates from store",
                     CommandInfo(command="list_certificates", output=f"Found {len(certificates)} certificates", exit_code=0, action="LIST_CERTS")
                 )
                 
@@ -87,7 +50,7 @@ class CertificateManager(ICertificateManager):
             except Exception as e:
                 self._logger.log(
                     LogSeverity.ERROR,
-                    f"Failed to list certificates from audit logs: {e}",
+                    f"Failed to list certificates from store: {e}",
                     CommandInfo(command="list_certificates", output=str(e), exit_code=1, action="LIST_CERTS")
                 )
                 return []
@@ -476,6 +439,9 @@ spec:
                                     CommandInfo(command="HTTP API sign", output=f"Status: {response.status_code}", exit_code=0, action="SIGN_CSR")
                                 )
                                 
+                                # Add the signed certificate to our store
+                                self._add_signed_certificate(certificate, csr_common_name)
+                                
                                 return CSRSignResult(
                                     success=True,
                                     message=message,
@@ -557,6 +523,49 @@ spec:
                 CommandInfo(command="Extract certificate from log", output=str(e), exit_code=1, action="EXTRACT_CERT_FROM_LOG")
             )
             return None
+
+    def _add_signed_certificate(self, certificate_content: str, subject: str):
+        """Add a signed certificate to the in-memory store"""
+        try:
+            # Parse the certificate to extract serial number and expiry
+            cert_info = self._parse_certificate_content(certificate_content)
+            if cert_info:
+                # Create a Certificate object
+                cert = Certificate(
+                    id=cert_info['serial'],
+                    name=subject,
+                    status='active',
+                    expiration_date=cert_info['expiry']
+                )
+                
+                # Add to store, avoiding duplicates
+                existing_ids = [c.id for c in self._signed_certificates]
+                if cert.id not in existing_ids:
+                    self._signed_certificates.append(cert)
+                    self._logger.log(
+                        LogSeverity.INFO,
+                        f"Added signed certificate to store: {cert.id} ({cert.name})",
+                        CommandInfo(command="Add certificate to store", output=f"Certificate {cert.id} added", exit_code=0, action="ADD_CERT_TO_STORE")
+                    )
+                else:
+                    self._logger.log(
+                        LogSeverity.INFO,
+                        f"Certificate {cert.id} already exists in store",
+                        CommandInfo(command="Add certificate to store", output=f"Certificate {cert.id} already exists", exit_code=0, action="ADD_CERT_TO_STORE")
+                    )
+            else:
+                self._logger.log(
+                    LogSeverity.WARNING,
+                    f"Failed to parse certificate content for {subject}",
+                    CommandInfo(command="Add certificate to store", output="Failed to parse certificate", exit_code=1, action="ADD_CERT_TO_STORE")
+                )
+                
+        except Exception as e:
+            self._logger.log(
+                LogSeverity.ERROR,
+                f"Failed to add certificate to store: {str(e)}",
+                CommandInfo(command="Add certificate to store", output=str(e), exit_code=1, action="ADD_CERT_TO_STORE")
+            )
 
     def _parse_certificate_content(self, cert_content: str) -> Optional[dict]:
         """Parse certificate content to extract serial, subject, and expiry"""
