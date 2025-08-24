@@ -230,6 +230,153 @@ paths:
                     content:
                         text/plain:
                             example: An unexpected error occurred
+
+    /certificates/renew-config:
+        get:
+            summary: Get Renewal Configuration
+            operationId: get_renewal_config
+            responses:
+                '200':
+                    description: Renewal configuration retrieved successfully
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/RenewConfigDTO'
+                '500':
+                    description: Internal Server Error
+
+    /certificates/renewals:
+        get:
+            summary: Get Certificate Renewal History
+            operationId: get_certificate_renewals
+            parameters:
+                -   name: certificate_id
+                    in: query
+                    required: false
+                    schema:
+                        type: string
+                        title: Certificate ID
+            responses:
+                '200':
+                    description: Renewal history retrieved successfully
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    renewals:
+                                        type: array
+                                        items:
+                                            $ref: '#/components/schemas/CertificateRenewalDTO'
+                '500':
+                    description: Internal Server Error
+
+    /certificates/expiring:
+        get:
+            summary: Get Expiring Certificates
+            operationId: get_expiring_certificates
+            parameters:
+                -   name: days
+                    in: query
+                    required: false
+                    schema:
+                        type: integer
+                        default: 7
+                        title: Days Threshold
+            responses:
+                '200':
+                    description: Expiring certificates retrieved successfully
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    expiring_certificates:
+                                        type: array
+                                        items:
+                                            $ref: '#/components/schemas/ExpiringCertificateDTO'
+                '500':
+                    description: Internal Server Error
+
+    /acme/config:
+        get:
+            summary: Get ACME Configuration
+            operationId: get_acme_config
+            responses:
+                '200':
+                    description: ACME configuration retrieved successfully
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ACMEClientConfigDTO'
+                '500':
+                    description: Internal Server Error
+
+    /acme/eab:
+        post:
+            summary: Create EAB Credentials
+            operationId: create_eab_credentials
+            parameters:
+                -   name: description
+                    in: query
+                    required: false
+                    schema:
+                        type: string
+                        title: Description
+            responses:
+                '200':
+                    description: EAB credentials created successfully
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/EABCredentialsDTO'
+                '500':
+                    description: Internal Server Error
+
+        get:
+            summary: List EAB Credentials
+            operationId: list_eab_credentials
+            responses:
+                '200':
+                    description: EAB credentials retrieved successfully
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    eab_credentials:
+                                        type: array
+                                        items:
+                                            $ref: '#/components/schemas/EABCredentialsDTO'
+                '500':
+                    description: Internal Server Error
+
+    /acme/eab/{kid}:
+        delete:
+            summary: Deactivate EAB Credentials
+            operationId: deactivate_eab_credentials
+            parameters:
+                -   name: kid
+                    in: path
+                    required: true
+                    schema:
+                        type: string
+                        title: Key ID
+            responses:
+                '200':
+                    description: EAB credentials deactivated successfully
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    message:
+                                        type: string
+                '404':
+                    description: EAB credentials not found
+                '500':
+                    description: Internal Server Error
+
     /logs/single:
         get:
             summary: Get Log Entry
