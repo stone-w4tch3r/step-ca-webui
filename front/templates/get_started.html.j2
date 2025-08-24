@@ -118,8 +118,8 @@ async function loadCAStatus() {
         const statusHtml = `
             <div class="ca-info-grid">
                 <span class="ca-info-label">Status:</span>
-                <span><span class="status-indicator ${status.isRunning ? 'status-running' : 'status-stopped'}"></span>
-                ${status.isRunning ? 'Running' : 'Stopped'}</span>
+                <span><span class="status-indicator ${status.status === 'healthy' ? 'status-running' : 'status-stopped'}"></span>
+                ${status.status === 'healthy' ? 'Running' : 'Stopped'}</span>
                 
                 <span class="ca-info-label">Version:</span>
                 <span>${status.version}</span>
@@ -133,7 +133,10 @@ async function loadCAStatus() {
         `;
         
         document.getElementById('ca-status-info').innerHTML = statusHtml;
-        document.getElementById('bootstrap-command').textContent = status.bootstrapCommand;
+        
+        // Generate bootstrap command based on CA info
+        const bootstrapCommand = `step ca bootstrap --ca-url ${status.url} --fingerprint ${status.fingerprint}`;
+        document.getElementById('bootstrap-command').textContent = bootstrapCommand;
         
     } catch (error) {
         document.getElementById('ca-status-info').innerHTML = '<p style="color: var(--color-red);">Failed to load CA status</p>';

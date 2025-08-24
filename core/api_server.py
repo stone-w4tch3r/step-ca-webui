@@ -247,8 +247,10 @@ class APIServer:
                 
                 # Get root certificate fingerprint
                 try:
-                    trace_id = getattr(Request, "state", {}).get("trace_id", "UNKNOWN")
-                    root_cert = await self._cert_manager.get_root_certificate_async(trace_id=trace_id)
+                    self._logger.log(LogSeverity.INFO, "Attempting to get root certificate for fingerprint calculation")
+                    root_cert = await self._cert_manager.get_root_certificate_async()
+                    self._logger.log(LogSeverity.INFO, f"Successfully retrieved root certificate, length: {len(root_cert)}")
+                    
                     # Calculate SHA-256 fingerprint from the certificate
                     import hashlib
                     import base64
@@ -258,13 +260,15 @@ class APIServer:
                     cert_content = ''.join([line for line in cert_lines if not line.startswith('-----')])
                     cert_bytes = base64.b64decode(cert_content)
                     fingerprint = hashlib.sha256(cert_bytes).hexdigest()
-                except Exception:
+                    self._logger.log(LogSeverity.INFO, f"Successfully calculated fingerprint: {fingerprint}")
+                except Exception as e:
+                    self._logger.log(LogSeverity.ERROR, f"Failed to calculate fingerprint: {str(e)}")
                     fingerprint = "unavailable"
                 
                 return CAStatusDTO(
-                    status="healthy" if health_result.get("status") == "ok" else "unhealthy",
+                    status="healthy" if health_result.get("status") == "healthy" else "unhealthy",
                     version=ca_info.get("version", "unknown"),
-                    url=ca_info.get("url", "https://localhost:443"),
+                    url=ca_info.get("url", "https://step-ca:9000"),
                     fingerprint=fingerprint
                 )
             except Exception as e:
@@ -296,7 +300,7 @@ class APIServer:
             try:
                 # Get CA info for URL
                 ca_info = await self._cert_manager.get_ca_info()
-                ca_url = ca_info.get("url", "https://localhost:443")
+                ca_url = ca_info.get("url", "https://step-ca:9000")
                 
                 return ACMEClientConfigDTO(
                     ca_url=ca_url,

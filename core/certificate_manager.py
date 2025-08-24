@@ -22,11 +22,12 @@ class CertificateManager(ICertificateManager):
     def __init__(self, logger: Logger):
         self._logger = logger
         self._cli_wrapper = CLIWrapper()
-        # Use the correct Step-CA URL - port 443, not 9000
-        self.step_ca_url = "https://localhost:443"
+        # Use the correct Step-CA URL - Docker service name and port
+        self.step_ca_url = os.getenv('STEP_CA_URL', 'https://step-ca:9000')
+        self._commands = _Commands(self.step_ca_url)
 
     def preview_list_certificates(self, trace_id: str = None) -> str:
-        return _Commands.list_certificates()
+        return self._commands.list_certificates()
 
     def list_certificates(self, trace_id: str = None) -> List[Certificate]:
         with operation_lock_manager.acquire_lock(OperationType.CERTIFICATE_GENERATION, trace_id=trace_id):
@@ -75,7 +76,7 @@ class CertificateManager(ICertificateManager):
                 return []
 
     def preview_generate_certificate(self, key_name: str, key_type: KeyType, duration: int, trace_id: str = None) -> str:
-        command = _Commands.generate_certificate(key_name, key_type, duration)
+        command = self._commands.generate_certificate(key_name, key_type, duration)
         return command
 
     def generate_certificate(self, key_name: str, key_type: KeyType, duration_in_seconds: int, trace_id: str = None) -> CertificateResult:
@@ -104,7 +105,7 @@ class CertificateManager(ICertificateManager):
 
     def preview_renew_certificate(self, cert_id: str, duration: int, trace_id: str = None) -> str:
         cert_id = self._cli_wrapper.sanitize_input(cert_id)  # TODO: validate cert_id (what format is it?)
-        command = _Commands.renew_certificate(cert_id, duration)
+        command = self._commands.renew_certificate(cert_id, duration)
         return command
 
     def renew_certificate(self, cert_id: str, duration: int, trace_id: str = None) -> CertificateResult:
@@ -131,7 +132,7 @@ class CertificateManager(ICertificateManager):
 
     def preview_revoke_certificate(self, cert_id: str, trace_id: str = None) -> str:
         cert_id = self._cli_wrapper.sanitize_input(cert_id)  # TODO: validate cert_id (what format is it?)
-        command = _Commands.revoke_certificate(cert_id)
+        command = self._commands.revoke_certificate(cert_id)
         return command
 
     def revoke_certificate(self, cert_id: str, trace_id: str = None) -> CertificateResult:
@@ -165,7 +166,7 @@ class CertificateManager(ICertificateManager):
             
             try:
                 # Check CA health using step ca health command
-                health_command = _Commands.get_ca_health()
+                health_command = self._commands.get_ca_health()
                 health_output, health_exit_code = self._cli_wrapper.execute_command(health_command)
                 
                 is_running = health_exit_code == 0 and health_output.strip() == 'ok'
@@ -251,7 +252,7 @@ class CertificateManager(ICertificateManager):
                     pass
                 
                 # Fallback to CLI command
-                root_command = _Commands.get_root_certificate()
+                root_command = self._commands.get_root_certificate()
                 root_output, root_exit_code = self._cli_wrapper.execute_command(root_command)
                 
                 if root_exit_code == 0:
@@ -326,7 +327,7 @@ class CertificateManager(ICertificateManager):
             kid = base64.urlsafe_b64encode(secrets.token_bytes(16)).decode().rstrip('=')
             hmac_key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
             
-            command = _Commands.create_eab_credentials(kid, hmac_key, description)
+            command = self._commands.create_eab_credentials(kid, hmac_key, description)
             output, exit_code = self._cli_wrapper.execute_command(command)
             
             success = exit_code == 0
@@ -403,7 +404,7 @@ spec:
             try:
                 # Generate OTT (One Time Token)
                 ott_subject = subject or "temp-csr-signing"
-                ott_command = _Commands.generate_ott(ott_subject)
+                ott_command = self._commands.generate_ott(ott_subject)
                 ott_output, ott_exit_code = self._cli_wrapper.execute_command(ott_command)
                 
                 if ott_exit_code != 0:
@@ -421,7 +422,7 @@ spec:
                 ott = ott_output.strip()
                 
                 # Sign CSR using file path
-                command = _Commands.sign_csr(csr_file_path, ott)
+                command = self._commands.sign_csr(csr_file_path, ott)
                 output, exit_code = self._cli_wrapper.execute_command(command)
                 
                 success = exit_code == 0
@@ -503,7 +504,7 @@ WantedBy=timers.target""",
     def revoke_certificate_enhanced(self, cert_id: str, reason: str, passive: bool = True, trace_id: str = None) -> EnhancedRevocationResult:
         """Revoke certificate with reason codes and passive/active options"""
         with operation_lock_manager.acquire_lock(OperationType.CERTIFICATE_REVOCATION, resource_id=cert_id, trace_id=trace_id):
-            command = _Commands.revoke_certificate_enhanced(cert_id, reason, passive)
+            command = self._commands.revoke_certificate_enhanced(cert_id, reason, passive)
             output, exit_code = self._cli_wrapper.execute_command(command)
             
             success = exit_code == 0
@@ -529,7 +530,7 @@ WantedBy=timers.target""",
     async def get_ca_health(self, trace_id: str = None) -> dict:
         """Async version of CA health check"""
         try:
-            health_command = _Commands.get_ca_health()
+            health_command = self._commands.get_ca_health()
             health_output, health_exit_code = self._cli_wrapper.execute_command(health_command)
             
             is_healthy = health_exit_code == 0 and health_output.strip() == 'ok'
@@ -592,9 +593,9 @@ WantedBy=timers.target""",
     async def get_root_certificate_async(self, trace_id: str = None) -> str:
         """Async version of get_root_certificate"""
         try:
-            # Try HTTP API first
+            # Try HTTPS API first
             try:
-                roots_url = self.step_ca_url.replace('https://', 'http://') + '/roots.pem'
+                roots_url = self.step_ca_url + '/roots.pem'
                 async with httpx.AsyncClient(verify=False, timeout=10.0) as client:
                     response = await client.get(roots_url)
                     if response.status_code == 200:
@@ -603,7 +604,7 @@ WantedBy=timers.target""",
                 pass
             
             # Fallback to CLI
-            root_command = _Commands.get_root_certificate()
+            root_command = self._commands.get_root_certificate()
             root_output, root_exit_code = self._cli_wrapper.execute_command(root_command)
             
             if root_exit_code == 0:
@@ -621,49 +622,44 @@ WantedBy=timers.target""",
 
 
 class _Commands:
-    @staticmethod
-    def list_certificates():
-        return "step ca certificate list --format json --root /home/step/certs/root_ca.crt"
+    def __init__(self, step_ca_url: str):
+        self.step_ca_url = step_ca_url
 
-    @staticmethod
-    def generate_certificate(key_name: str, key_type: KeyType, duration: int):
+    def list_certificates(self):
+        # Note: Step-CA CLI doesn't have a built-in certificate list command
+        # This would need to be implemented via HTTP API or database access
+        return "echo '[]'"
+
+    def generate_certificate(self, key_name: str, key_type: KeyType, duration: int):
         key_flag = "--kty EC" if key_type == KeyType.ECDSA else "--kty RSA"
-        return f"step ca certificate {key_name} {key_name}.crt {key_name}.key {key_flag} --not-after {duration}h --root /home/step/certs/root_ca.crt"
+        return f"step ca certificate {key_name} {key_name}.crt {key_name}.key {key_flag} --not-after {duration}h --ca-url {self.step_ca_url} --root /home/step/certs/root_ca.crt"
 
-    @staticmethod
-    def renew_certificate(cert_id: str, duration: int):
-        return f"step ca renew {cert_id}.crt {cert_id}.key --root /home/step/certs/root_ca.crt"
+    def renew_certificate(self, cert_id: str, duration: int):
+        return f"step ca renew {cert_id}.crt {cert_id}.key --ca-url {self.step_ca_url} --root /home/step/certs/root_ca.crt"
 
-    @staticmethod
-    def revoke_certificate(cert_id: str):
-        return f"step ca revoke --cert {cert_id}.crt --key {cert_id}.key --root /home/step/certs/root_ca.crt"
+    def revoke_certificate(self, cert_id: str):
+        return f"step ca revoke --cert {cert_id}.crt --key {cert_id}.key --ca-url {self.step_ca_url} --root /home/step/certs/root_ca.crt"
 
-    @staticmethod
-    def get_ca_health():
-        return "step ca health --root /home/step/certs/root_ca.crt"
+    def get_ca_health(self):
+        return f"step ca health --ca-url {self.step_ca_url} --root /home/step/certs/root_ca.crt"
 
-    @staticmethod
-    def get_root_certificate():
-        return "step ca root --ca-url https://step-ca:9000"
+    def get_root_certificate(self):
+        return f"step ca root --ca-url {self.step_ca_url} --fingerprint 9823af20a2b352042adb4bde31089179ab864f470f2ea946088a0a24848feb53"
 
-    @staticmethod
-    def create_eab_credentials(kid: str, hmac_key: str, description: Optional[str] = None):
-        command = f"step ca eab create --kid {kid} --hmac-key {hmac_key}"
+    def create_eab_credentials(self, kid: str, hmac_key: str, description: Optional[str] = None):
+        command = f"step ca eab create --kid {kid} --hmac-key {hmac_key} --ca-url {self.step_ca_url}"
         if description:
             command += f" --description {description}"
         return command
 
-    @staticmethod
-    def generate_ott(subject: str):
-        return f"step ca token {subject}"
+    def generate_ott(self, subject: str):
+        return f"step ca token {subject} --ca-url {self.step_ca_url}"
 
-    @staticmethod
-    def sign_csr(csr_file_path: str, ott: str):
-        return f"step ca sign --csr {csr_file_path} --ott {ott}"
+    def sign_csr(self, csr_file_path: str, description: Optional[str] = None):
+        return f"step ca sign --csr {csr_file_path} --ca-url {self.step_ca_url}"
 
-    @staticmethod
-    def revoke_certificate_enhanced(cert_id: str, reason: str, passive: bool):
-        command = f"step ca revoke --cert {cert_id}.crt --key {cert_id}.key --reason {reason}"
+    def revoke_certificate_enhanced(self, cert_id: str, reason: str, passive: bool):
+        command = f"step ca revoke --cert {cert_id}.crt --key {cert_id}.key --reason {reason} --ca-url {self.step_ca_url}"
         if passive:
             command += " --passive"
         return command
