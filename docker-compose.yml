@@ -16,12 +16,30 @@ services:
             timeout: 10s
             retries: 5
 
+    step-ca:
+        image: smallstep/step-ca:latest
+        environment:
+            - DOCKER_STEPCA_INIT_NAME=${CA_NAME:-Step-CA}
+            - DOCKER_STEPCA_INIT_DNS_NAMES=${CA_DNS_NAMES:-localhost,step-ca,ca.local}
+            - DOCKER_STEPCA_INIT_REMOTE_MANAGEMENT=true
+            - DOCKER_STEPCA_INIT_ACME=true
+        volumes:
+            - step_ca_data:/home/step
+        ports:
+            - "9000:9000"
+        healthcheck:
+            test: ["CMD", "step", "ca", "health", "--ca-url", "https://localhost:9000", "--root", "/home/step/certs/root_ca.crt"]
+            interval: 30s
+            timeout: 10s
+            retries: 5
+            start_period: 30s
+
     core:
         image: python:3.11-slim
         working_dir: /app
         environment:
             - DB_CONNECTION_STRING=postgresql://${DB_USER:-stepca_user}:${DB_PASSWORD:-stepca_password}@db:5432/${DB_NAME:-stepca_db}
-            - STEP_CA_URL=${STEP_CA_URL:-https://localhost:443}
+            - STEP_CA_URL=${STEP_CA_URL:-https://step-ca:9000}
             - API_PORT=5000
             - LOG_LEVEL=${LOG_LEVEL:-INFO}
         ports:
@@ -29,9 +47,11 @@ services:
         depends_on:
             db:
                 condition: service_healthy
+            step-ca:
+                condition: service_healthy
         volumes:
             - .:/app
-            - ${STEP_PATH:-~/.step}:/root/.step:ro
+            - step_ca_data:/root/.step:ro
         command: >
             bash -c "
             apt-get update && apt-get install -y curl &&
@@ -61,3 +81,4 @@ services:
 
 volumes:
     postgres_data:
+    step_ca_data:

@@ -519,6 +519,99 @@ WantedBy=timers.target""",
                 log_entry_id=entry_id
             )
 
+    async def get_ca_health(self, trace_id: str = None) -> dict:
+        """Async version of CA health check"""
+        try:
+            health_command = _Commands.get_ca_health()
+            health_output, health_exit_code = self._cli_wrapper.execute_command(health_command)
+            
+            is_healthy = health_exit_code == 0 and health_output.strip() == 'ok'
+            
+            return {
+                "status": "healthy" if is_healthy else "unhealthy",
+                "output": health_output,
+                "exit_code": health_exit_code
+            }
+        except Exception as e:
+            self._logger.log(
+                LogSeverity.ERROR,
+                f"Failed to check CA health: {e}",
+                CommandInfo(command="step ca health", output=str(e), exit_code=1, action="GET_CA_HEALTH")
+            )
+            return {
+                "status": "error",
+                "output": str(e),
+                "exit_code": 1
+            }
+
+    async def get_ca_info(self, trace_id: str = None) -> dict:
+        """Get CA information"""
+        try:
+            # Try to get CA info via HTTP API first
+            try:
+                health_url = self.step_ca_url.replace('https://', 'http://') + '/health'
+                async with httpx.AsyncClient(verify=False, timeout=10.0) as client:
+                    response = await client.get(health_url)
+                    if response.status_code == 200:
+                        return {
+                            "version": "running",
+                            "url": self.step_ca_url,
+                            "status": "online"
+                        }
+            except Exception:
+                pass
+            
+            # Fallback to CLI
+            version_command = "step version"
+            version_output, version_exit_code = self._cli_wrapper.execute_command(version_command)
+            
+            return {
+                "version": version_output.strip() if version_exit_code == 0 else "unknown",
+                "url": self.step_ca_url,
+                "status": "unknown"
+            }
+        except Exception as e:
+            self._logger.log(
+                LogSeverity.ERROR,
+                f"Failed to get CA info: {e}",
+                CommandInfo(command="step version", output=str(e), exit_code=1, action="GET_CA_INFO")
+            )
+            return {
+                "version": "unknown",
+                "url": self.step_ca_url,
+                "status": "error"
+            }
+
+    async def get_root_certificate_async(self, trace_id: str = None) -> str:
+        """Async version of get_root_certificate"""
+        try:
+            # Try HTTP API first
+            try:
+                roots_url = self.step_ca_url.replace('https://', 'http://') + '/roots.pem'
+                async with httpx.AsyncClient(verify=False, timeout=10.0) as client:
+                    response = await client.get(roots_url)
+                    if response.status_code == 200:
+                        return response.text
+            except Exception:
+                pass
+            
+            # Fallback to CLI
+            root_command = _Commands.get_root_certificate()
+            root_output, root_exit_code = self._cli_wrapper.execute_command(root_command)
+            
+            if root_exit_code == 0:
+                return root_output
+            else:
+                raise Exception(f"Failed to get root certificate: {root_output}")
+                
+        except Exception as e:
+            self._logger.log(
+                LogSeverity.ERROR,
+                f"Failed to get root certificate: {e}",
+                CommandInfo(command="step ca root", output=str(e), exit_code=1, action="GET_ROOT_CERT")
+            )
+            raise e
+
 
 class _Commands:
     @staticmethod

@@ -39,8 +39,7 @@ A comprehensive web-based interface for managing Smallstep `step-ca` Certificate
 ## 📋 Prerequisites
 
 - Docker and Docker Compose
-- Smallstep Step-CA installed and configured on the host system
-- PostgreSQL (provided via Docker Compose)
+- No additional Step-CA installation required (runs in Docker)
 
 ## 🚀 Quick Start
 
@@ -70,17 +69,23 @@ DB_USER=stepca_user
 DB_PASSWORD=your_secure_password
 
 # API Configuration
-CORE_API_URL=http://core-api:5000
+CORE_API_URL=http://core:5000
 
-# Step-CA Configuration
-STEP_CA_URL=https://your-ca.example.com
-STEP_CA_ROOT=/path/to/root_ca.crt
+# Step-CA Configuration (Docker)
+STEP_CA_URL=https://step-ca:9000
+CA_NAME=Step-CA
+CA_DNS_NAMES=localhost,step-ca,ca.local,your-server-ip
+
+# Logging
+LOG_LEVEL=INFO
 ```
+
+**Important**: Replace `your-server-ip` with your actual server IP address (e.g., `10.0.0.38`).
 
 ### 3. Deploy with Docker Compose
 
 ```bash
-# Build and start all services
+# Build and start all services (including Step-CA)
 docker-compose up --build -d
 
 # Check service status
@@ -88,13 +93,31 @@ docker-compose ps
 
 # View logs
 docker-compose logs -f
+
+# View Step-CA initialization logs
+docker-compose logs step-ca
 ```
 
 ### 4. Access the Application
 
-- **Frontend UI**: http://localhost:8000
-- **Core API Documentation**: http://localhost:5000/docs
-- **Database**: localhost:5432
+- **Frontend UI**: http://your-server-ip:8000
+- **Core API Documentation**: http://your-server-ip:5000/docs
+- **Step-CA**: https://your-server-ip:9000 (self-signed certificate)
+- **Database**: your-server-ip:5432
+
+### 5. Step-CA Bootstrap (First Time Only)
+
+After deployment, get the CA root certificate fingerprint:
+
+```bash
+# Get CA root certificate
+docker-compose exec step-ca step ca root > root_ca.crt
+
+# Get fingerprint
+openssl x509 -in root_ca.crt -noout -fingerprint -sha256
+```
+
+Or use the Web UI "Get Started" page which will show the CA status and bootstrap command automatically.
 
 ## 🔧 Configuration
 
@@ -107,20 +130,19 @@ docker-compose logs -f
 | `DB_NAME` | Database name | `stepca_db` |
 | `DB_USER` | Database username | `stepca_user` |
 | `DB_PASSWORD` | Database password | Required |
-| `CORE_API_URL` | Core API URL for frontend | `http://core-api:5000` |
+| `CORE_API_URL` | Core API URL for frontend | `http://core:5000` |
 | `STEP_CA_URL` | Step-CA server URL | Required |
-| `STEP_CA_ROOT` | Path to root certificate | Required |
+| `CA_NAME` | CA name | `Step-CA` |
+| `CA_DNS_NAMES` | CA DNS names | Required |
+| `LOG_LEVEL` | Logging level | `INFO` |
 
 ### Step-CA Integration
 
-Ensure Step-CA is properly configured on your host system:
+Ensure Step-CA is properly configured in the Docker container:
 
 ```bash
-# Initialize Step-CA (if not already done)
-step ca init
-
-# Start Step-CA server
-step-ca $(step path)/config/ca.json
+# Check Step-CA status
+docker-compose exec step-ca step ca health
 ```
 
 ## 📖 Usage Guide
@@ -293,10 +315,10 @@ docker-compose up -d db
 **Step-CA CLI Issues**
 ```bash
 # Verify Step-CA installation
-step version
+docker-compose exec step-ca step version
 
 # Check CA status
-step ca health
+docker-compose exec step-ca step ca health
 ```
 
 **Container Issues**
@@ -306,7 +328,7 @@ docker-compose down
 docker-compose up --build -d
 
 # Check container logs
-docker-compose logs core-api
+docker-compose logs core
 docker-compose logs frontend
 ```
 
