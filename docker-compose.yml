@@ -51,7 +51,7 @@ services:
                 condition: service_healthy
         volumes:
             - .:/app
-            - step_ca_data:/root/.step:ro
+            - step_ca_data:/home/step:ro
         command: >
             bash -c "
             apt-get update && apt-get install -y curl &&

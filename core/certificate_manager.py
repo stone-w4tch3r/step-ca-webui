@@ -240,36 +240,43 @@ class CertificateManager(ICertificateManager):
             raise
 
     def get_root_certificate(self, trace_id: str = None) -> str:
-        """Get root certificate for Get Started flow"""
+        """Get root certificate from CA for Get Started flow"""
         with operation_lock_manager.acquire_lock(OperationType.CA_OPERATIONS, trace_id=trace_id):
-            ca_url = self.step_ca_url
-            
             try:
-                # Try HTTP API first (more reliable)
-                roots_url = ca_url + '/roots.pem'
-                response = httpx.get(roots_url, timeout=10.0, verify=False)  # Skip SSL verification for self-signed CA
-                if response.status_code == 200:
-                    return response.text.strip()
+                # Try to read from Step-CA Docker volume first
+                try:
+                    with open('/home/step/certs/root_ca.crt', 'r') as f:
+                        return f.read()
+                except FileNotFoundError:
+                    pass
+                
+                # Fallback to CLI command
+                root_command = _Commands.get_root_certificate()
+                root_output, root_exit_code = self._cli_wrapper.execute_command(root_command)
+                
+                if root_exit_code == 0:
+                    return root_output
+                else:
+                    # Try HTTP API as last resort
+                    try:
+                        import httpx
+                        roots_url = self.step_ca_url.replace('https://', 'http://') + '/roots.pem'
+                        with httpx.Client(verify=False, timeout=10.0) as client:
+                            response = client.get(roots_url)
+                            if response.status_code == 200:
+                                return response.text
+                    except Exception:
+                        pass
+                    
+                    raise Exception(f"Failed to get root certificate: {root_output}")
+                    
             except Exception as e:
                 self._logger.log(
-                    LogSeverity.WARNING,
-                    f"Failed to get root certificate via HTTP: {e}",
-                    CommandInfo(command=f"GET {roots_url}", output=str(e), exit_code=1, action="GET_ROOT_CERT_HTTP")
-                )
-            
-            # Fallback to CLI command
-            command = _Commands.get_root_certificate()
-            output, exit_code = self._cli_wrapper.execute_command(command)
-            
-            if exit_code != 0:
-                self._logger.log(
                     LogSeverity.ERROR,
-                    f"Failed to get root certificate: {output}",
-                    CommandInfo(command=command, output=output, exit_code=exit_code, action="GET_ROOT_CERT")
+                    f"Failed to get root certificate: {e}",
+                    CommandInfo(command="get_root_certificate", output=str(e), exit_code=1, action="GET_ROOT_CERT")
                 )
-                return ""
-            
-            return output.strip()
+                return None
 
     def _calculate_root_fingerprint(self, root_cert_pem: str) -> str:
         """Calculate SHA-256 fingerprint of root certificate"""

@@ -348,7 +348,7 @@ spec:
                 description=eab.description
             )
 
-        @self.App.get(
+        @self.App.post(
             "/certificates/sign-csr",
             response_model=CSRSignResult,
             responses=_default_response,
