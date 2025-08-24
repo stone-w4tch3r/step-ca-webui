@@ -46,6 +46,7 @@ class LogTemplateData(BaseModel):
     timestamp: str
     severity: str
     trace_id: str
+    message: str
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -75,8 +76,8 @@ async def read_logs(
     date_to: Union[date, Literal[""], None] = Query(None),
     keywords: Optional[str] = Query(None),
     severity: List[str] = Query(["INFO", "WARN", "DEBUG", "ERROR"]),
-    api_client: APIClient = Depends(get_api_client),
 ):
+    """Logs page with filtering capabilities"""
     filter_data = LogFilterTemplateData(
         commands_only=commands_only,
         date_from=date_from if date_from != "" else None,
@@ -84,19 +85,35 @@ async def read_logs(
         keywords=keywords,
         severity=severity,
     )
-    logs = [
-        LogTemplateData(
-            entry_id=str(log.entryId),
-            timestamp=log.timestamp.isoformat(),
-            severity=log.severity.name,
-            trace_id=str(log.traceId),
-        )
-        for log in (
-            await api_client.get_logs(
-                commands_only=filter_data.commands_only, severity=filter_data.severity
-            )
-        )
-    ]
+    
+    # Call core API directly to avoid infinite loop
+    import httpx
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.post(f"{API_BASE_URL}/logs", json={
+                "traceId": None,
+                "commandsOnly": commands_only,
+                "severity": severity,
+                "page": 1,
+                "pageSize": 50
+            })
+            
+            if response.status_code == 200:
+                logs_data = response.json()
+                logs = [
+                    LogTemplateData(
+                        entry_id=str(log.get("entryId", "")),
+                        timestamp=log.get("timestamp", ""),
+                        severity=log.get("severity", ""),
+                        trace_id=str(log.get("traceId", "")),
+                        message=log.get("message", "")
+                    )
+                    for log in logs_data
+                ]
+            else:
+                logs = []
+        except Exception as e:
+            logs = []
 
     return templates.TemplateResponse(
         "logs.html.j2",
