@@ -469,6 +469,33 @@ async def get_renew_config():
         except Exception as e:
             return {"success": False, "message": f"Failed to get renewal config: {str(e)}"}
 
+@app.get("/api/certificates/renewals")
+async def get_certificate_renewals(certificate_id: str = None):
+    """Get certificate renewal history from core API"""
+    try:
+        async with httpx.AsyncClient() as client:
+            params = {"certificate_id": certificate_id} if certificate_id else {}
+            response = await client.get(f"{API_BASE_URL}/certificates/renewals", params=params)
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return {"success": False, "message": f"Core API error: {response.status_code}"}
+    except Exception as e:
+        return {"success": False, "message": f"Failed to get renewal history: {str(e)}"}
+
+@app.get("/api/certificates/expiring")
+async def get_expiring_certificates(days: int = 7):
+    """Get expiring certificates from core API"""
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(f"{API_BASE_URL}/certificates/expiring", params={"days": days})
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return {"success": False, "message": f"Core API error: {response.status_code}"}
+    except Exception as e:
+        return {"success": False, "message": f"Failed to get expiring certificates: {str(e)}"}
+
 @app.post("/api/certificates/revoke-enhanced")
 async def revoke_certificate_enhanced(request: Request):
     """Revoke certificate with enhanced options from core API"""
