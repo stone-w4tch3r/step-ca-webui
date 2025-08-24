@@ -393,16 +393,8 @@ spec:
     def sign_csr(self, csr: str, subject: Optional[str] = None, sans: Optional[List[str]] = None, trace_id: str = None) -> CSRSignResult:
         """Sign a Certificate Signing Request"""
         with operation_lock_manager.acquire_lock(OperationType.CSR_SIGNING, trace_id=trace_id):
-            import tempfile
-            import os
-            
-            # Write CSR to temporary file
-            with tempfile.NamedTemporaryFile(mode='w', suffix='.csr', delete=False) as csr_file:
-                csr_file.write(csr)
-                csr_file_path = csr_file.name
-            
             try:
-                # Generate OTT (One Time Token)
+                # Generate OTT (One Time Token) using CLI
                 ott_subject = subject or "temp-csr-signing"
                 ott_command = self._commands.generate_ott(ott_subject)
                 ott_output, ott_exit_code = self._cli_wrapper.execute_command(ott_command)
@@ -421,55 +413,133 @@ spec:
                 
                 ott = ott_output.strip()
                 
-                # Sign CSR using file path
-                command = self._commands.sign_csr(csr_file_path, ott)
-                output, exit_code = self._cli_wrapper.execute_command(command)
-                
-                success = exit_code == 0
-                message = "CSR signed successfully" if success else f"Failed to sign CSR: {output}"
-                
-                entry_id = self._logger.log(
-                    LogSeverity.INFO if success else LogSeverity.ERROR,
-                    message,
-                    CommandInfo(command=command, output=output, exit_code=exit_code, action="SIGN_CSR")
-                )
-                
-                if success:
-                    # Parse certificate from output
-                    cert_lines = output.split('\n')
-                    cert_start = -1
-                    cert_end = -1
+                # Sign CSR using HTTP API instead of CLI
+                try:
+                    import httpx
+                    import json
                     
-                    for i, line in enumerate(cert_lines):
-                        if '-----BEGIN CERTIFICATE-----' in line:
-                            cert_start = i
-                        elif '-----END CERTIFICATE-----' in line:
-                            cert_end = i + 1
-                            break
+                    # Prepare the signing request
+                    sign_url = f"{self.step_ca_url}/1.0/sign"
+                    sign_data = {
+                        "csr": csr,
+                        "ott": ott
+                    }
                     
-                    certificate = '\n'.join(cert_lines[cert_start:cert_end]) if cert_start >= 0 and cert_end > cert_start else output
-                    
-                    return CSRSignResult(
-                        success=True,
-                        message=message,
-                        certificate=certificate,
-                        certificate_chain=certificate,  # For simplicity, using same as cert
-                        ott=ott,
-                        log_entry_id=entry_id
+                    # Make the HTTP request
+                    with httpx.Client(verify=False, timeout=30.0) as client:
+                        response = client.post(sign_url, json=sign_data)
+                        
+                        if response.status_code == 200:
+                            result = response.json()
+                            certificate = result.get("crt", "")
+                            
+                            entry_id = self._logger.log(
+                                LogSeverity.INFO,
+                                "CSR signed successfully via HTTP API",
+                                CommandInfo(command=f"HTTP POST {sign_url}", output=f"Status: {response.status_code}", exit_code=0, action="SIGN_CSR")
+                            )
+                            
+                            return CSRSignResult(
+                                success=True,
+                                message="CSR signed successfully",
+                                certificate=certificate,
+                                certificate_chain=certificate,  # For simplicity, using same as cert
+                                ott=ott,
+                                log_entry_id=entry_id
+                            )
+                        else:
+                            error_msg = f"HTTP API error: {response.status_code} - {response.text}"
+                            entry_id = self._logger.log(
+                                LogSeverity.ERROR,
+                                error_msg,
+                                CommandInfo(command=f"HTTP POST {sign_url}", output=response.text, exit_code=response.status_code, action="SIGN_CSR")
+                            )
+                            
+                            return CSRSignResult(
+                                success=False,
+                                message=error_msg,
+                                log_entry_id=entry_id
+                            )
+                            
+                except Exception as http_error:
+                    # Fallback to CLI if HTTP API fails
+                    self._logger.log(
+                        LogSeverity.WARNING,
+                        f"HTTP API failed, falling back to CLI: {http_error}",
+                        CommandInfo(command="HTTP API fallback", output=str(http_error), exit_code=1, action="SIGN_CSR")
                     )
+                    
+                    # Use CLI as fallback
+                    import tempfile
+                    import os
+                    
+                    # Write CSR to temporary file
+                    with tempfile.NamedTemporaryFile(mode='w', suffix='.csr', delete=False) as csr_file:
+                        csr_file.write(csr)
+                        csr_file_path = csr_file.name
+                    
+                    try:
+                        command = self._commands.sign_csr(csr_file_path, ott)
+                        output, exit_code = self._cli_wrapper.execute_command(command)
+                        
+                        success = exit_code == 0
+                        message = "CSR signed successfully via CLI fallback" if success else f"Failed to sign CSR via CLI: {output}"
+                        
+                        entry_id = self._logger.log(
+                            LogSeverity.INFO if success else LogSeverity.ERROR,
+                            message,
+                            CommandInfo(command=command, output=output, exit_code=exit_code, action="SIGN_CSR_CLI_FALLBACK")
+                        )
+                        
+                        if success:
+                            # Parse certificate from output
+                            cert_lines = output.split('\n')
+                            cert_start = -1
+                            cert_end = -1
+                            
+                            for i, line in enumerate(cert_lines):
+                                if '-----BEGIN CERTIFICATE-----' in line:
+                                    cert_start = i
+                                elif '-----END CERTIFICATE-----' in line:
+                                    cert_end = i + 1
+                                    break
+                            
+                            certificate = '\n'.join(cert_lines[cert_start:cert_end]) if cert_start >= 0 and cert_end > cert_start else output
+                            
+                            return CSRSignResult(
+                                success=True,
+                                message=message,
+                                certificate=certificate,
+                                certificate_chain=certificate,
+                                ott=ott,
+                                log_entry_id=entry_id
+                            )
+                        
+                        return CSRSignResult(
+                            success=False,
+                            message=message,
+                            log_entry_id=entry_id
+                        )
+                        
+                    finally:
+                        # Clean up temporary file
+                        try:
+                            os.unlink(csr_file_path)
+                        except:
+                            pass
+                            
+            except Exception as e:
+                entry_id = self._logger.log(
+                    LogSeverity.ERROR,
+                    f"Unexpected error in CSR signing: {str(e)}",
+                    CommandInfo(command="CSR signing", output=str(e), exit_code=1, action="SIGN_CSR")
+                )
                 
                 return CSRSignResult(
                     success=False,
-                    message=message,
+                    message=f"Unexpected error: {str(e)}",
                     log_entry_id=entry_id
                 )
-                
-            finally:
-                # Clean up temporary file
-                try:
-                    os.unlink(csr_file_path)
-                except:
-                    pass
 
     def get_renew_config(self, cert_path: str, trace_id: str = None) -> RenewConfig:
         """Get renewal configuration and systemd units"""
@@ -653,10 +723,10 @@ class _Commands:
         return command
 
     def generate_ott(self, subject: str):
-        return f"step ca token {subject} --ca-url {self.step_ca_url}"
+        return f"step ca token {subject} --ca-url {self.step_ca_url} --root /home/step/certs/root_ca.crt --password-file /home/step/secrets/password"
 
-    def sign_csr(self, csr_file_path: str, description: Optional[str] = None):
-        return f"step ca sign --csr {csr_file_path} --ca-url {self.step_ca_url}"
+    def sign_csr(self, csr_file_path: str, ott: str):
+        return f"step ca sign --csr {csr_file_path} --token {ott} --ca-url {self.step_ca_url} --root /home/step/certs/root_ca.crt --password-file /home/step/secrets/password"
 
     def revoke_certificate_enhanced(self, cert_id: str, reason: str, passive: bool):
         command = f"step ca revoke --cert {cert_id}.crt --key {cert_id}.key --reason {reason} --ca-url {self.step_ca_url}"

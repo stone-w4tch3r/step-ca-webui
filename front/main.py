@@ -163,14 +163,13 @@ async def api_sign_csr(
     """Proxy route to sign CSR from core API"""
     try:
         body = await request.json()
-        csr_content = body.get("csrContent", "")
         
-        # Forward the request to the core API
+        # Forward the request to the core API with correct field names
         import httpx
         async with httpx.AsyncClient() as client:
             response = await client.post(
                 f"{API_BASE_URL}/certificates/sign-csr",
-                json={"csrContent": csr_content},
+                json=body,  # Pass through the original request body unchanged
                 timeout=30.0
             )
             

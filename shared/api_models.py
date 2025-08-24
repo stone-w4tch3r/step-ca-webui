@@ -119,7 +119,7 @@ class CSRSignResult(BaseModel):
     certificate: Optional[str] = None
     certificateChain: Optional[str] = None
     ott: Optional[str] = None
-    logEntryId: int
+    logEntryId: Optional[int] = None
 
 
 class RenewConfigDTO(BaseModel):
