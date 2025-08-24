@@ -13,7 +13,8 @@ class TraceIdHandler:
         try:
             yield
         finally:
-            del TraceIdHandler._thread_local.trace_id
+            if hasattr(TraceIdHandler._thread_local, "trace_id"):
+                del TraceIdHandler._thread_local.trace_id
 
     @staticmethod
     def get_current_trace_id() -> uuid.UUID | None:

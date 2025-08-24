@@ -64,36 +64,15 @@
                 </div>
                 <div class="info-item">
                     <span class="info-label">Root Fingerprint:</span>
-                    <span id="ca-fingerprint" class="info-value">Loading...</span>
+                    <span id="ca-fingerprint" class="info-value fingerprint-value">Loading...</span>
                 </div>
-                <div class="info-item">
-                    <span class="info-label">Uptime:</span>
-                    <span id="ca-uptime" class="info-value">Loading...</span>
-                </div>
+
             </div>
         </div>
 
         <!-- Recent Audit Logs -->
         <div class="diagnostics-section">
             <h2>Recent Audit Logs</h2>
-            <div class="audit-controls">
-                <button id="refresh-logs-btn" class="small-button">Refresh Logs</button>
-                <select id="log-severity-filter">
-                    <option value="">All Severities</option>
-                    <option value="ERROR">Error</option>
-                    <option value="WARNING">Warning</option>
-                    <option value="INFO">Info</option>
-                    <option value="DEBUG">Debug</option>
-                </select>
-                <select id="log-action-filter">
-                    <option value="">All Actions</option>
-                    <option value="GENERATE_CERT">Generate Certificate</option>
-                    <option value="RENEW_CERT">Renew Certificate</option>
-                    <option value="REVOKE_CERT">Revoke Certificate</option>
-                    <option value="SIGN_CSR">Sign CSR</option>
-                    <option value="GET_CA_STATUS">CA Status</option>
-                </select>
-            </div>
             <div id="audit-logs" class="audit-logs-container">
                 <p>Loading audit logs...</p>
             </div>
@@ -130,6 +109,8 @@
                 <p>DOM Ready: <span id="dom-status">Checking...</span></p>
                 <p>API Calls: <span id="api-status">Pending...</span></p>
                 <p>Last Update: <span id="last-update">Never</span></p>
+                <p>Test Status: <span id="test-status">Not tested</span></p>
+                <button id="test-button" onclick="testJavaScript()" style="margin-top: 10px; padding: 5px 10px;">Test JavaScript</button>
             </div>
         </div>
     </div>
@@ -164,6 +145,14 @@
 .status-label, .info-label, .config-label {
     font-weight: bold;
     color: var(--color-text-main);
+}
+
+.fingerprint-value {
+    font-family: monospace;
+    font-size: 0.8em;
+    word-break: break-all;
+    max-width: 200px;
+    text-align: right;
 }
 
 .status-value, .info-value, .config-value {
@@ -339,11 +328,8 @@ function updateCAInfo(caStatus) {
     // Update CA Version
     updateElement('ca-version', caStatus.version || 'Unknown');
     
-    // Update CA Fingerprint
-    updateElement('ca-fingerprint', caStatus.fingerprint || 'Unknown');
-    
-    // Update CA Uptime
-    updateElement('ca-uptime', caStatus.uptime || 'Unknown');
+            // Update CA Fingerprint
+        updateElement('ca-fingerprint', caStatus.fingerprint || 'Unknown');
     
     console.log('CA info updated successfully');
 }
@@ -353,8 +339,9 @@ function updateTimeSync(timeInfo) {
     console.log('Updating time sync with data:', timeInfo);
     
     try {
-        // Update Server Time
-        const serverDate = new Date(timeInfo.serverTime);
+        // Update Server Time - Convert epoch seconds to milliseconds
+        const serverTimeMs = (timeInfo.serverTime || 0) * 1000;
+        const serverDate = new Date(serverTimeMs);
         updateElement('server-time', serverDate.toLocaleString());
         
         // Update Time Skew
@@ -488,7 +475,6 @@ async function loadCAInfo() {
         updateElement('ca-url', 'Error');
         updateElement('ca-version', 'Error');
         updateElement('ca-fingerprint', 'Error');
-        updateElement('ca-uptime', 'Error');
     }
 }
 
@@ -655,6 +641,14 @@ function updateClientTime() {
     updateElement('client-time', now.toLocaleString());
 }
 
+// Test JavaScript function
+function testJavaScript() {
+    console.log('=== TESTING JAVASCRIPT ===');
+    updateElement('test-status', 'Tested');
+    updateElement('test-status', 'Tested', 'status-value status-healthy');
+    console.log('JavaScript test successful!');
+}
+
 // Main initialization
 document.addEventListener('DOMContentLoaded', function() {
     console.log('=== DOM CONTENT LOADED ===');
@@ -666,20 +660,7 @@ document.addEventListener('DOMContentLoaded', function() {
     initializeDiagnostics();
     
     // Set up event listeners
-    const refreshBtn = document.getElementById('refresh-logs-btn');
-    if (refreshBtn) {
-        refreshBtn.addEventListener('click', loadAuditLogs);
-    }
-    
-    const severityFilter = document.getElementById('log-severity-filter');
-    if (severityFilter) {
-        severityFilter.addEventListener('change', loadAuditLogs);
-    }
-    
-    const actionFilter = document.getElementById('log-action-filter');
-    if (actionFilter) {
-        actionFilter.addEventListener('change', loadAuditLogs);
-    }
+    // Note: Audit log controls removed for simplicity
     
     // Start timers
     setInterval(updateClientTime, 1000);
