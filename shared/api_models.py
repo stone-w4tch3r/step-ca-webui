@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 
 from pydantic import BaseModel, Field
 
@@ -81,12 +81,10 @@ class LogsRequest(BaseModel):
 
 class CAStatusDTO(BaseModel):
     """CA status information for Get Started flow"""
-    isRunning: bool
+    status: str
     version: str
     url: str
     fingerprint: str
-    rootCertificate: str
-    bootstrapCommand: str
 
 
 class EABCredentialsDTO(BaseModel):
@@ -99,10 +97,12 @@ class EABCredentialsDTO(BaseModel):
 
 class ACMEClientConfigDTO(BaseModel):
     """ACME client configuration for different tools"""
-    certbot: str
-    caddy: str
-    traefik: str
-    k8sCertManager: str
+    ca_url: str
+    acme_directory: str
+    certbot_command: str
+    caddy_config: str
+    traefik_config: str
+    k8s_config: str
 
 
 class CSRUploadRequest(BaseModel):

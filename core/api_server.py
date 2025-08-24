@@ -247,7 +247,8 @@ class APIServer:
                 
                 # Get root certificate fingerprint
                 try:
-                    root_cert = await self._cert_manager.get_root_certificate()
+                    trace_id = getattr(Request, "state", {}).get("trace_id", "UNKNOWN")
+                    root_cert = await self._cert_manager.get_root_certificate_async(trace_id=trace_id)
                     # Calculate SHA-256 fingerprint from the certificate
                     import hashlib
                     import base64
@@ -279,14 +280,14 @@ class APIServer:
         async def get_root_certificate():
             """Download the CA root certificate"""
             try:
-                root_cert = await self._cert_manager.get_root_certificate()
+                root_cert = await self._cert_manager.get_root_certificate_async()
                 return Response(
                     content=root_cert,
                     media_type="application/x-pem-file",
                     headers={"Content-Disposition": "attachment; filename=root_ca.crt"}
                 )
             except Exception as e:
-                self._logger.error(f"Failed to get root certificate: {str(e)}")
+                self._logger.log_error(f"Failed to get root certificate: {str(e)}")
                 raise HTTPException(status_code=500, detail="Failed to retrieve root certificate")
 
         @self.App.get("/acme/config", response_model=ACMEClientConfigDTO)

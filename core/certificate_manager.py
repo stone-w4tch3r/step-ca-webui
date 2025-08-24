@@ -213,6 +213,32 @@ class CertificateManager(ICertificateManager):
                     bootstrap_command=f"step ca bootstrap --ca-url {ca_url} --fingerprint unknown"
                 )
 
+    async def get_root_certificate(self, trace_id: str = None) -> str:
+        """Get root certificate async for API endpoints"""
+        try:
+            # Try HTTP API first
+            for protocol in ['https', 'http']:
+                try:
+                    roots_url = f"{protocol}://localhost:443/roots.pem"
+                    async with httpx.AsyncClient(verify=False, timeout=10.0) as client:
+                        response = await client.get(roots_url)
+                        if response.status_code == 200:
+                            return response.text
+                except Exception as e:
+                    self._logger.log_warning(f"Failed to get root certificate via {protocol.upper()}: {str(e)}", trace_id=trace_id)
+                    continue
+            
+            # Fallback to CLI
+            result = self._cli_wrapper.run_command("step ca root", trace_id=trace_id)
+            if result.exit_code == 0 and result.output:
+                return result.output.strip()
+            
+            raise Exception("Unable to retrieve root certificate via HTTP or CLI")
+            
+        except Exception as e:
+            self._logger.log_error(f"Failed to get root certificate: {str(e)}", trace_id=trace_id)
+            raise
+
     def get_root_certificate(self, trace_id: str = None) -> str:
         """Get root certificate for Get Started flow"""
         with operation_lock_manager.acquire_lock(OperationType.CA_OPERATIONS, trace_id=trace_id):
