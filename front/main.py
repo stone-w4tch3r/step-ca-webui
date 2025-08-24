@@ -132,6 +132,12 @@ async def revocation_enhanced(request: Request):
     return templates.TemplateResponse("revocation.html.j2", {"request": request})
 
 
+@app.get("/diagnostics", response_class=HTMLResponse)
+async def diagnostics(request: Request):
+    """Diagnostics and monitoring page"""
+    return templates.TemplateResponse("diagnostics.html.j2", {"request": request})
+
+
 @app.post("/api/certificates/{cert_id}/revoke")
 async def api_revoke_certificate(
     cert_id: str, api_client: APIClient = Depends(get_api_client)

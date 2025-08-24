@@ -623,28 +623,28 @@ WantedBy=timers.target""",
 class _Commands:
     @staticmethod
     def list_certificates():
-        return "step ca certificate list --format json"
+        return "step ca certificate list --format json --root /home/step/certs/root_ca.crt"
 
     @staticmethod
     def generate_certificate(key_name: str, key_type: KeyType, duration: int):
-        key_type_str = key_type.value.lower()
-        return f"step ca certificate {key_name} {key_name}.crt {key_name}.key --kty {key_type_str} --not-after {duration}s"
+        key_flag = "--kty EC" if key_type == KeyType.ECDSA else "--kty RSA"
+        return f"step ca certificate {key_name} {key_name}.crt {key_name}.key {key_flag} --not-after {duration}h --root /home/step/certs/root_ca.crt"
 
     @staticmethod
     def renew_certificate(cert_id: str, duration: int):
-        return f"step ca renew {cert_id}.crt {cert_id}.key --force --expires-in {duration}s"
+        return f"step ca renew {cert_id}.crt {cert_id}.key --root /home/step/certs/root_ca.crt"
 
     @staticmethod
     def revoke_certificate(cert_id: str):
-        return f"step ca revoke --cert {cert_id}.crt --key {cert_id}.key"
+        return f"step ca revoke --cert {cert_id}.crt --key {cert_id}.key --root /home/step/certs/root_ca.crt"
 
     @staticmethod
     def get_ca_health():
-        return "step ca health"
+        return "step ca health --root /home/step/certs/root_ca.crt"
 
     @staticmethod
     def get_root_certificate():
-        return "step ca root"
+        return "step ca root --ca-url https://step-ca:9000"
 
     @staticmethod
     def create_eab_credentials(kid: str, hmac_key: str, description: Optional[str] = None):
