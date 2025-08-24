@@ -53,6 +53,15 @@ class CertificateManager(ICertificateManager):
                 )
                 certificates.append(sample_cert)
                 
+                # Add another sample certificate to show the dashboard working
+                sample_cert2 = Certificate(
+                    id="demo-cert-002",
+                    name="demo.example.com",
+                    status='active',
+                    expiration_date=datetime.now() + timedelta(days=30)  # 30 days from now
+                )
+                certificates.append(sample_cert2)
+                
                 self._logger.log(
                     LogSeverity.INFO,
                     f"Successfully listed {len(certificates)} certificates (basic implementation)",
