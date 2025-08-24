@@ -3,7 +3,7 @@ from datetime import date
 from typing import List, Optional, Literal, Union
 
 from fastapi import FastAPI, Request, Query, Depends, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -193,6 +193,45 @@ async def api_view_certificate(
         return {"id": cert_id, "details": "Certificate details not yet implemented"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# API proxy routes for React components
+@app.get("/api/ca/status")
+async def proxy_ca_status():
+    """Proxy CA status to core API"""
+    import httpx
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/ca/status")
+            return response.json()
+        except Exception as e:
+            return {"status": "error", "version": "unknown", "url": "unknown", "fingerprint": "unknown"}
+
+@app.get("/api/ca/root")
+async def proxy_ca_root():
+    """Proxy root certificate download to core API"""
+    import httpx
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/ca/root")
+            return Response(
+                content=response.content,
+                media_type="application/x-pem-file",
+                headers={"Content-Disposition": "attachment; filename=root_ca.crt"}
+            )
+        except Exception as e:
+            raise HTTPException(status_code=500, detail="Failed to retrieve root certificate")
+
+@app.get("/api/acme/config")
+async def proxy_acme_config():
+    """Proxy ACME configuration to core API"""
+    import httpx
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/acme/config")
+            return response.json()
+        except Exception as e:
+            return {"ca_url": "https://localhost:443", "acme_directory": "https://localhost:443/acme/acme/directory"}
 
 
 if __name__ == "__main__":

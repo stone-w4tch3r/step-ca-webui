@@ -2,7 +2,7 @@ from typing import List, Union
 
 import uvicorn
 from fastapi import FastAPI, Query, HTTPException, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 
 from core.certificate_manager_interface import ICertificateManager
 from core.trace_id_handler import TraceIdHandler
@@ -237,26 +237,100 @@ class APIServer:
             responses=_default_response,
         )
         async def get_ca_status():
-            """Get CA status for Get Started flow"""
-            status = self._cert_manager.get_ca_status()
-            return CAStatusDTO(
-                isRunning=status.is_running,
-                version=status.version,
-                url=status.url,
-                fingerprint=status.fingerprint,
-                rootCertificate=status.root_certificate,
-                bootstrapCommand=status.bootstrap_command
-            )
+            """Get Certificate Authority status information"""
+            try:
+                # Get CA health status
+                health_result = await self._cert_manager.get_ca_health()
+                
+                # Get CA info
+                ca_info = await self._cert_manager.get_ca_info()
+                
+                # Get root certificate fingerprint
+                try:
+                    root_cert = await self._cert_manager.get_root_certificate()
+                    # Calculate SHA-256 fingerprint from the certificate
+                    import hashlib
+                    import base64
+                    
+                    # Extract certificate content between BEGIN/END markers
+                    cert_lines = root_cert.strip().split('\n')
+                    cert_content = ''.join([line for line in cert_lines if not line.startswith('-----')])
+                    cert_bytes = base64.b64decode(cert_content)
+                    fingerprint = hashlib.sha256(cert_bytes).hexdigest()
+                except Exception:
+                    fingerprint = "unavailable"
+                
+                return CAStatusDTO(
+                    status="healthy" if health_result.get("status") == "ok" else "unhealthy",
+                    version=ca_info.get("version", "unknown"),
+                    url=ca_info.get("url", "https://localhost:443"),
+                    fingerprint=fingerprint
+                )
+            except Exception as e:
+                self._logger.error(f"Failed to get CA status: {str(e)}")
+                return CAStatusDTO(
+                    status="error",
+                    version="unknown",
+                    url="unknown",
+                    fingerprint="unknown"
+                )
 
-        @self.App.get(
-            "/ca/root",
-            response_class=PlainTextResponse,
-            responses=_default_response,
-        )
-        async def download_root_certificate():
-            """Download CA root certificate"""
-            root_cert = self._cert_manager.get_root_certificate()
-            return PlainTextResponse(root_cert, media_type="application/x-pem-file")
+        @self.App.get("/ca/root")
+        async def get_root_certificate():
+            """Download the CA root certificate"""
+            try:
+                root_cert = await self._cert_manager.get_root_certificate()
+                return Response(
+                    content=root_cert,
+                    media_type="application/x-pem-file",
+                    headers={"Content-Disposition": "attachment; filename=root_ca.crt"}
+                )
+            except Exception as e:
+                self._logger.error(f"Failed to get root certificate: {str(e)}")
+                raise HTTPException(status_code=500, detail="Failed to retrieve root certificate")
+
+        @self.App.get("/acme/config", response_model=ACMEClientConfigDTO)
+        async def get_acme_config():
+            """Get ACME client configuration examples"""
+            try:
+                # Get CA info for URL
+                ca_info = await self._cert_manager.get_ca_info()
+                ca_url = ca_info.get("url", "https://localhost:443")
+                
+                return ACMEClientConfigDTO(
+                    ca_url=ca_url,
+                    acme_directory=f"{ca_url}/acme/acme/directory",
+                    certbot_command=f"certbot certonly --standalone --server {ca_url}/acme/acme/directory -d example.com",
+                    caddy_config=f"""example.com {{
+    tls {{
+        ca {ca_url}/acme/acme/directory
+    }}
+}}""",
+                    traefik_config=f"""certificatesResolvers:
+  stepca:
+    acme:
+      caServer: {ca_url}/acme/acme/directory
+      email: admin@example.com
+      httpChallenge:
+        entryPoint: web""",
+                    k8s_config=f"""apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: step-ca-issuer
+spec:
+  acme:
+    server: {ca_url}/acme/acme/directory
+    email: admin@example.com
+    privateKeySecretRef:
+      name: step-ca-issuer-key
+    solvers:
+    - http01:
+        ingress:
+          class: nginx"""
+                )
+            except Exception as e:
+                self._logger.error(f"Failed to get ACME config: {str(e)}")
+                raise HTTPException(status_code=500, detail="Failed to retrieve ACME configuration")
 
         @self.App.post(
             "/acme/eab",
@@ -274,21 +348,6 @@ class APIServer:
             )
 
         @self.App.get(
-            "/acme/config",
-            response_model=ACMEClientConfigDTO,
-            responses=_default_response,
-        )
-        async def get_acme_client_configs():
-            """Get ACME client configurations for different tools"""
-            configs = self._cert_manager.get_acme_client_configs()
-            return ACMEClientConfigDTO(
-                certbot=configs.certbot,
-                caddy=configs.caddy,
-                traefik=configs.traefik,
-                k8sCertManager=configs.k8s_cert_manager
-            )
-
-        @self.App.post(
             "/certificates/sign-csr",
             response_model=CSRSignResult,
             responses=_default_response,

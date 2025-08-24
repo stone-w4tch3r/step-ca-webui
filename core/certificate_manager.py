@@ -22,6 +22,8 @@ class CertificateManager(ICertificateManager):
     def __init__(self, logger: Logger):
         self._logger = logger
         self._cli_wrapper = CLIWrapper()
+        # Use the correct Step-CA URL - port 443, not 9000
+        self.step_ca_url = "https://localhost:443"
 
     def preview_list_certificates(self, trace_id: str = None) -> str:
         return _Commands.list_certificates()
@@ -159,7 +161,7 @@ class CertificateManager(ICertificateManager):
     def get_ca_status(self, trace_id: str = None) -> CAStatus:
         """Get CA status information for Get Started flow"""
         with operation_lock_manager.acquire_lock(OperationType.CA_OPERATIONS, trace_id=trace_id):
-            ca_url = os.getenv('STEP_CA_URL', 'https://localhost:9000')
+            ca_url = self.step_ca_url
             
             try:
                 # Check CA health using step ca health command
@@ -179,7 +181,7 @@ class CertificateManager(ICertificateManager):
                 version = "unknown"
                 try:
                     # Remove https:// and add /health endpoint
-                    health_url = ca_url.replace('https://', 'http://').replace(':9000', ':9000') + '/health'
+                    health_url = ca_url.replace('https://', 'http://') + '/health'
                     response = httpx.get(health_url, timeout=5.0)
                     if response.status_code == 200:
                         # Step CA health endpoint returns simple "ok" text
@@ -214,7 +216,7 @@ class CertificateManager(ICertificateManager):
     def get_root_certificate(self, trace_id: str = None) -> str:
         """Get root certificate for Get Started flow"""
         with operation_lock_manager.acquire_lock(OperationType.CA_OPERATIONS, trace_id=trace_id):
-            ca_url = os.getenv('STEP_CA_URL', 'https://localhost:9000')
+            ca_url = self.step_ca_url
             
             try:
                 # Try HTTP API first (more reliable)
@@ -310,7 +312,7 @@ class CertificateManager(ICertificateManager):
 
     def get_acme_client_configs(self, trace_id: str = None) -> ACMEClientConfigs:
         """Get ACME client configurations for different tools"""
-        ca_url = "https://localhost:9000/acme/acme/directory"
+        ca_url = self.step_ca_url + "/acme/acme/directory"
         
         return ACMEClientConfigs(
             certbot=f"certbot certonly --server {ca_url} --email admin@example.com --agree-tos --manual --preferred-challenges dns -d example.com",
@@ -480,7 +482,7 @@ WantedBy=timers.target""",
                 CommandInfo(command=command, output=output, exit_code=exit_code, action="REVOKE_CERT_ENHANCED")
             )
             
-            crl_url = "https://localhost:9000/crl" if not passive else None
+            crl_url = self.step_ca_url + "/crl" if not passive else None
             
             return EnhancedRevocationResult(
                 success=success,
