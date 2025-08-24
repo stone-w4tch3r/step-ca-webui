@@ -427,49 +427,58 @@ spec:
                 
                 ott = ott_output.strip()
                 
-                # Sign CSR using CLI (HTTP API format is different than expected)
-                import tempfile
-                import os
-                
-                # Write CSR to temporary file
-                with tempfile.NamedTemporaryFile(mode='w', suffix='.csr', delete=False) as csr_file:
-                    csr_file.write(csr)
-                    csr_file_path = csr_file.name
-                
+                # Sign CSR using HTTP API to avoid terminal allocation issues
                 try:
-                    command = self._commands.sign_csr(csr_file_path, ott)
-                    output, exit_code = self._cli_wrapper.execute_command(command)
+                    import httpx
                     
-                    success = exit_code == 0
-                    message = "CSR signed successfully" if success else f"Failed to sign CSR: {output}"
+                    # Prepare the request payload
+                    sign_payload = {
+                        "csr": csr,
+                        "ott": ott
+                    }
+                    
+                    # Make HTTP request to step-ca sign endpoint
+                    sign_url = f"{self.step_ca_url}/1.0/sign"
+                    with httpx.Client(verify=False, timeout=30.0) as client:
+                        response = client.post(sign_url, json=sign_payload)
+                        
+                        if response.status_code == 201:  # step-ca returns 201 for successful signing
+                            sign_result = response.json()
+                            
+                            # Extract certificate and chain from response
+                            certificate = sign_result.get('crt', '')
+                            certificate_chain = sign_result.get('ca', '')
+                            
+                            if certificate:
+                                message = "CSR signed successfully"
+                                success = True
+                                
+                                entry_id = self._logger.log(
+                                    LogSeverity.INFO,
+                                    message,
+                                    CommandInfo(command="HTTP API sign", output=f"Status: {response.status_code}", exit_code=0, action="SIGN_CSR")
+                                )
+                                
+                                return CSRSignResult(
+                                    success=True,
+                                    message=message,
+                                    certificate=certificate,
+                                    certificate_chain=certificate_chain or certificate,
+                                    ott=ott,
+                                    log_entry_id=entry_id
+                                )
+                            else:
+                                message = "HTTP API returned success but no certificate"
+                                success = False
+                        else:
+                            message = f"HTTP API signing failed: {response.status_code} - {response.text}"
+                            success = False
                     
                     entry_id = self._logger.log(
-                        LogSeverity.INFO if success else LogSeverity.ERROR,
+                        LogSeverity.ERROR,
                         message,
-                        CommandInfo(command=command, output=output, exit_code=exit_code, action="SIGN_CSR")
+                        CommandInfo(command="HTTP API sign", output=f"Status: {response.status_code}, Response: {response.text}", exit_code=response.status_code, action="SIGN_CSR")
                     )
-                    
-                    if success:
-                        # Read certificate from the output file
-                        try:
-                            with open('/tmp/output.crt', 'r') as cert_file:
-                                certificate = cert_file.read()
-                        except Exception as read_error:
-                            self._logger.log(
-                                LogSeverity.WARNING,
-                                f"Failed to read certificate file: {read_error}",
-                                CommandInfo(command="Read certificate file", output=str(read_error), exit_code=1, action="READ_CERT_FILE")
-                            )
-                            certificate = output  # Fallback to stdout output
-                        
-                        return CSRSignResult(
-                            success=True,
-                            message=message,
-                            certificate=certificate,
-                            certificate_chain=certificate,  # For simplicity, using same as cert
-                            ott=ott,
-                            log_entry_id=entry_id
-                        )
                     
                     return CSRSignResult(
                         success=False,
