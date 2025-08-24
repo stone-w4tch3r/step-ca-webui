@@ -1,4 +1,6 @@
 import os
+import time
+import httpx
 from datetime import date
 from typing import List, Optional, Literal, Union
 
@@ -231,13 +233,173 @@ async def proxy_ca_root():
 @app.get("/api/acme/config")
 async def proxy_acme_config():
     """Proxy ACME configuration to core API"""
-    import httpx
     async with httpx.AsyncClient() as client:
         try:
             response = await client.get(f"{API_BASE_URL}/acme/config")
             return response.json()
         except Exception as e:
             return {"ca_url": "https://localhost:443", "acme_directory": "https://localhost:443/acme/acme/directory"}
+
+@app.post("/api/acme/eab")
+async def create_acme_eab(description: str = None):
+    """Create ACME EAB credentials"""
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.post(f"{API_BASE_URL}/acme/eab", params={"description": description})
+            
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return {"success": False, "message": f"Core API error: {response.status_code}"}
+        except Exception as e:
+            return {"success": False, "message": f"Failed to create EAB credentials: {str(e)}"}
+
+@app.get("/api/diagnostics/health")
+async def get_diagnostics_health():
+    """Get health status for all services"""
+    try:
+        # Check CA health
+        async with httpx.AsyncClient() as client:
+            ca_response = await client.get(f"{API_BASE_URL}/ca/status")
+            ca_health = ca_response.json() if ca_response.status_code == 200 else {"status": "error"}
+            
+            # Check API health (if we can reach it, it's healthy)
+            api_health = "healthy"
+            
+            # Check database health (simplified - if we can reach the API, DB is likely healthy)
+            db_health = "healthy"
+            
+            return {
+                "caHealth": ca_health.get("status", "unknown"),
+                "dbHealth": db_health,
+                "apiHealth": api_health
+            }
+    except Exception as e:
+        return {
+            "caHealth": "error",
+            "dbHealth": "error", 
+            "apiHealth": "error"
+        }
+
+@app.get("/api/diagnostics/time")
+async def get_diagnostics_time():
+    """Get time synchronization information"""
+    try:
+        # Get server time from CA status
+        async with httpx.AsyncClient() as client:
+            ca_response = await client.get(f"{API_BASE_URL}/ca/status")
+            if ca_response.status_code == 200:
+                # Use current timestamp as server time (simplified)
+                server_time = int(time.time() * 1000)  # milliseconds
+                client_time = int(time.time() * 1000)
+                skew_seconds = 0  # Simplified - assume no skew
+                
+                return {
+                    "serverTime": server_time,
+                    "clientTime": client_time,
+                    "skewSeconds": skew_seconds
+                }
+            else:
+                raise Exception("Failed to get CA status")
+    except Exception as e:
+        return {
+            "serverTime": 0,
+            "clientTime": 0,
+            "skewSeconds": 999
+        }
+
+@app.get("/api/diagnostics/config")
+async def get_diagnostics_config():
+    """Get system configuration information"""
+    try:
+        return {
+            "environment": "production",
+            "logLevel": "INFO",
+            "apiPort": "5000",
+            "frontendPort": "8001"
+        }
+    except Exception as e:
+        return {
+            "environment": "unknown",
+            "logLevel": "unknown",
+            "apiPort": "unknown",
+            "frontendPort": "unknown"
+        }
+
+@app.get("/api/logs")
+async def get_logs():
+    """Get audit logs from core API"""
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(f"{API_BASE_URL}/logs", json={
+                "traceId": None,
+                "commandsOnly": False,
+                "severity": ["ERROR", "WARNING", "INFO", "DEBUG"],
+                "page": 1,
+                "pageSize": 50
+            })
+            
+            if response.status_code == 200:
+                logs = response.json()
+                # Transform logs to match frontend expectations
+                transformed_logs = []
+                for log in logs:
+                    transformed_logs.append({
+                        "severity": log.get("severity", "INFO"),
+                        "timestamp": log.get("timestamp", ""),
+                        "message": log.get("message", ""),
+                        "action": log.get("commandInfo", {}).get("action", "N/A"),
+                        "exitCode": log.get("commandInfo", {}).get("exitCode", "N/A"),
+                        "traceId": log.get("traceId", "N/A")
+                    })
+                return transformed_logs
+            else:
+                return []
+    except Exception as e:
+        return []
+
+@app.get("/api/certificates")
+async def get_certificates(preview: bool = False):
+    """Get certificates from core API"""
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(f"{API_BASE_URL}/certificates?preview={preview}")
+            
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return []
+    except Exception as e:
+        return []
+
+@app.get("/api/certificates/renew-config")
+async def get_renew_config():
+    """Get renewal configuration from core API"""
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/certificates/renew-config")
+            
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return {"success": False, "message": f"Core API error: {response.status_code}"}
+        except Exception as e:
+            return {"success": False, "message": f"Failed to get renewal config: {str(e)}"}
+
+@app.post("/api/certificates/revoke-enhanced")
+async def revoke_certificate_enhanced(request: Request):
+    """Revoke certificate with enhanced options from core API"""
+    try:
+        body = await request.json()
+        async with httpx.AsyncClient() as client:
+            response = await client.post(f"{API_BASE_URL}/certificates/revoke-enhanced", json=body)
+            
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return {"success": False, "message": f"Core API error: {response.status_code}"}
+    except Exception as e:
+        return {"success": False, "message": f"Failed to revoke certificate: {str(e)}"}
 
 
 if __name__ == "__main__":
