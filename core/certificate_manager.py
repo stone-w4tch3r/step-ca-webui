@@ -26,31 +26,50 @@ class CertificateManager(ICertificateManager):
         self.step_ca_url = os.getenv('STEP_CA_URL', 'https://step-ca:9000')
         self._commands = _Commands(self.step_ca_url)
         
-        # In-memory certificate store to track signed certificates
-        self._signed_certificates = []
+        # Check if underlying logger supports database operations
+        self._db_enabled = hasattr(logger, 'db_logger') and hasattr(logger.db_logger, 'insert_certificate')
 
     def preview_list_certificates(self, trace_id: str = None) -> str:
         return self._commands.list_certificates()
 
     def list_certificates(self, trace_id: str = None) -> List[Certificate]:
-        """List certificates from the in-memory store"""
+        """List certificates from the database"""
         with operation_lock_manager.acquire_lock(OperationType.CERTIFICATE_GENERATION, trace_id=trace_id):
             try:
-                # Return certificates from our in-memory store
-                certificates = list(self._signed_certificates)  # Create a copy to avoid external modification
-                
-                self._logger.log(
-                    LogSeverity.INFO,
-                    f"Successfully listed {len(certificates)} certificates from store",
-                    CommandInfo(command="list_certificates", output=f"Found {len(certificates)} certificates", exit_code=0, action="LIST_CERTS")
-                )
-                
-                return certificates
+                if self._db_enabled:
+                    # Get certificates from database
+                    db_certificates = self._logger.db_logger.list_certificates()
+                    certificates = []
+                    
+                    for db_cert in db_certificates:
+                        cert = Certificate(
+                            id=db_cert['id'],
+                            name=db_cert['name'],
+                            status=db_cert['status'],
+                            expiration_date=db_cert['expiration_date']
+                        )
+                        certificates.append(cert)
+                    
+                    self._logger.log(
+                        LogSeverity.INFO,
+                        f"Successfully listed {len(certificates)} certificates from database",
+                        CommandInfo(command="list_certificates", output=f"Found {len(certificates)} certificates", exit_code=0, action="LIST_CERTS")
+                    )
+                    
+                    return certificates
+                else:
+                    # Fallback to empty list if database not available
+                    self._logger.log(
+                        LogSeverity.WARNING,
+                        "Database not available, returning empty certificate list",
+                        CommandInfo(command="list_certificates", output="Database not available", exit_code=0, action="LIST_CERTS")
+                    )
+                    return []
                 
             except Exception as e:
                 self._logger.log(
                     LogSeverity.ERROR,
-                    f"Failed to list certificates from store: {e}",
+                    f"Failed to list certificates from database: {e}",
                     CommandInfo(command="list_certificates", output=str(e), exit_code=1, action="LIST_CERTS")
                 )
                 return []
@@ -439,8 +458,8 @@ spec:
                                     CommandInfo(command="HTTP API sign", output=f"Status: {response.status_code}", exit_code=0, action="SIGN_CSR")
                                 )
                                 
-                                # Add the signed certificate to our store
-                                self._add_signed_certificate(certificate, csr_common_name)
+                                # Add the signed certificate to our database
+                                self._add_signed_certificate(certificate, csr_common_name, certificate_chain, csr)
                                 
                                 return CSRSignResult(
                                     success=True,
@@ -524,10 +543,9 @@ spec:
             )
             return None
 
-    def _add_signed_certificate(self, certificate_content: str, subject: str):
-        """Add a signed certificate to the in-memory store"""
+    def _add_signed_certificate(self, certificate_content: str, subject: str, certificate_chain: str = None, csr_content: str = None):
+        """Add a signed certificate to the database"""
         try:
-            # For now, use a simple approach: generate a unique ID and use current time + 1 day
             from datetime import datetime, timedelta
             import hashlib
             
@@ -535,39 +553,110 @@ spec:
             cert_hash = hashlib.md5(certificate_content.encode()).hexdigest()[:8]
             cert_id = f"{subject.replace('.', '-')}-{cert_hash}"
             
-            # Use current time + 1 day as expiry
-            expiry_date = datetime.now() + timedelta(days=1)
+            # Parse certificate to get actual expiration date
+            expiry_date = self._parse_certificate_expiry(certificate_content)
+            if not expiry_date:
+                # Fallback to current time + 1 day
+                expiry_date = datetime.now() + timedelta(days=1)
             
-            # Create a Certificate object
-            cert = Certificate(
-                id=cert_id,
-                name=subject,
-                status='active',
-                expiration_date=expiry_date
-            )
-            
-            # Add to store, avoiding duplicates
-            existing_ids = [c.id for c in self._signed_certificates]
-            if cert.id not in existing_ids:
-                self._signed_certificates.append(cert)
-                self._logger.log(
-                    LogSeverity.INFO,
-                    f"Added signed certificate to store: {cert.id} ({cert.name})",
-                    CommandInfo(command="Add certificate to store", output=f"Certificate {cert.id} added", exit_code=0, action="ADD_CERT_TO_STORE")
-                )
+            if self._db_enabled:
+                # Store in database
+                certificate_data = {
+                    "id": cert_id,
+                    "name": subject,
+                    "status": "active",
+                    "expiration_date": expiry_date,
+                    "certificate_content": certificate_content,
+                    "certificate_chain": certificate_chain,
+                    "csr_content": csr_content,
+                    "subject_alternative_names": None,
+                    "key_usage": None,
+                    "extended_key_usage": None,
+                    "revocation_reason": None,
+                    "revocation_date": None
+                }
+                
+                success = self._logger.db_logger.insert_certificate(certificate_data)
+                if success:
+                    self._logger.log(
+                        LogSeverity.INFO,
+                        f"Added signed certificate to database: {cert_id} ({subject})",
+                        CommandInfo(command="Add certificate to database", output=f"Certificate {cert_id} added", exit_code=0, action="ADD_CERT_TO_DB")
+                    )
+                else:
+                    self._logger.log(
+                        LogSeverity.ERROR,
+                        f"Failed to add certificate to database: {cert_id}",
+                        CommandInfo(command="Add certificate to database", output="Database insert failed", exit_code=1, action="ADD_CERT_TO_DB")
+                    )
             else:
+                # Fallback logging if database not available
                 self._logger.log(
-                    LogSeverity.INFO,
-                    f"Certificate {cert.id} already exists in store",
-                    CommandInfo(command="Add certificate to store", output=f"Certificate {cert.id} already exists", exit_code=0, action="ADD_CERT_TO_STORE")
+                    LogSeverity.WARNING,
+                    f"Database not available, certificate {cert_id} not persisted",
+                    CommandInfo(command="Add certificate to database", output="Database not available", exit_code=0, action="ADD_CERT_TO_DB")
                 )
                 
         except Exception as e:
             self._logger.log(
                 LogSeverity.ERROR,
-                f"Failed to add certificate to store: {str(e)}",
-                CommandInfo(command="Add certificate to store", output=str(e), exit_code=1, action="ADD_CERT_TO_STORE")
+                f"Failed to add certificate to database: {str(e)}",
+                CommandInfo(command="Add certificate to database", output=str(e), exit_code=1, action="ADD_CERT_TO_DB")
             )
+
+    def _parse_certificate_expiry(self, certificate_content: str) -> Optional[datetime]:
+        """Parse certificate content to extract expiration date"""
+        try:
+            import tempfile
+            import os
+            
+            # Write certificate to temporary file
+            with tempfile.NamedTemporaryFile(mode='w', suffix='.crt', delete=False) as cert_file:
+                cert_file.write(certificate_content)
+                cert_file_path = cert_file.name
+            
+            try:
+                # Use step CLI to inspect the certificate
+                command = f"step certificate inspect {cert_file_path}"
+                output, exit_code = self._cli_wrapper.execute_command(command)
+                
+                if exit_code == 0:
+                    # Parse the output to find expiration date
+                    for line in output.split('\n'):
+                        line = line.strip()
+                        if 'Not After:' in line:
+                            # Parse the date
+                            date_str = line.split(':', 1)[1].strip()
+                            try:
+                                # Try different date formats
+                                from datetime import datetime
+                                try:
+                                    return datetime.strptime(date_str, '%Y-%m-%d %H:%M:%S %z')
+                                except:
+                                    try:
+                                        return datetime.strptime(date_str, '%Y-%m-%d %H:%M:%S')
+                                    except:
+                                        # If all parsing fails, return None
+                                        return None
+                            except:
+                                return None
+                
+                return None
+                
+            finally:
+                # Clean up temporary file
+                try:
+                    os.unlink(cert_file_path)
+                except:
+                    pass
+                    
+        except Exception as e:
+            self._logger.log(
+                LogSeverity.WARNING,
+                f"Failed to parse certificate expiry: {str(e)}",
+                CommandInfo(command="Parse certificate expiry", output=str(e), exit_code=1, action="PARSE_CERT_EXPIRY")
+            )
+            return None
 
     def _parse_certificate_content(self, cert_content: str) -> Optional[dict]:
         """Parse certificate content to extract serial, subject, and expiry"""
@@ -741,47 +830,64 @@ WantedBy=timers.target""",
         """Revoke certificate with reason codes and passive/active options"""
         with operation_lock_manager.acquire_lock(OperationType.CERTIFICATE_REVOCATION, resource_id=cert_id, trace_id=trace_id):
             try:
-                # For now, implement revocation in the in-memory store
-                # This is a simplified approach that demonstrates the UI functionality
-                revoked_cert = None
-                for cert in self._signed_certificates:
-                    if cert.id == cert_id:
-                        cert.status = 'revoked'
-                        revoked_cert = cert
-                        break
-                
-                if revoked_cert:
-                    success = True
-                    message = f"Certificate {cert_id} marked as revoked (reason: {reason}, passive: {passive})"
-                    
-                    entry_id = self._logger.log(
-                        LogSeverity.INFO,
-                        message,
-                        CommandInfo(command="In-memory revocation", output=f"Certificate {cert_id} status changed to revoked", exit_code=0, action="REVOKE_CERT_ENHANCED")
+                if self._db_enabled:
+                    # Update certificate status in database
+                    revocation_date = datetime.now()
+                    success = self._logger.db_logger.update_certificate_status(
+                        cert_id, 
+                        'revoked', 
+                        reason, 
+                        revocation_date
                     )
                     
-                    crl_url = self.step_ca_url + "/crl" if not passive else None
-                    
-                    return EnhancedRevocationResult(
-                        success=success,
-                        message=message,
-                        certificate_id=cert_id,
-                        revocation_date=datetime.now(),
-                        crl_url=crl_url,
-                        log_entry_id=entry_id
-                    )
+                    if success:
+                        message = f"Certificate {cert_id} marked as revoked (reason: {reason}, passive: {passive})"
+                        
+                        entry_id = self._logger.log(
+                            LogSeverity.INFO,
+                            message,
+                            CommandInfo(command="Database revocation", output=f"Certificate {cert_id} status changed to revoked", exit_code=0, action="REVOKE_CERT_ENHANCED")
+                        )
+                        
+                        crl_url = self.step_ca_url + "/crl" if not passive else None
+                        
+                        return EnhancedRevocationResult(
+                            success=True,
+                            message=message,
+                            certificate_id=cert_id,
+                            revocation_date=revocation_date,
+                            crl_url=crl_url,
+                            log_entry_id=entry_id
+                        )
+                    else:
+                        message = f"Failed to update certificate {cert_id} status in database"
+                        
+                        entry_id = self._logger.log(
+                            LogSeverity.ERROR,
+                            message,
+                            CommandInfo(command="Database revocation", output=f"Database update failed", exit_code=1, action="REVOKE_CERT_ENHANCED")
+                        )
+                        
+                        return EnhancedRevocationResult(
+                            success=False,
+                            message=message,
+                            certificate_id=cert_id,
+                            revocation_date=revocation_date,
+                            crl_url=None,
+                            log_entry_id=entry_id
+                        )
                 else:
-                    success = False
-                    message = f"Certificate {cert_id} not found in store"
+                    # Fallback if database not available
+                    message = f"Database not available, cannot revoke certificate {cert_id}"
                     
                     entry_id = self._logger.log(
-                        LogSeverity.ERROR,
+                        LogSeverity.WARNING,
                         message,
-                        CommandInfo(command="In-memory revocation", output=f"Certificate {cert_id} not found", exit_code=1, action="REVOKE_CERT_ENHANCED")
+                        CommandInfo(command="Database revocation", output="Database not available", exit_code=0, action="REVOKE_CERT_ENHANCED")
                     )
                     
                     return EnhancedRevocationResult(
-                        success=success,
+                        success=False,
                         message=message,
                         certificate_id=cert_id,
                         revocation_date=datetime.now(),
@@ -796,7 +902,7 @@ WantedBy=timers.target""",
                 entry_id = self._logger.log(
                     LogSeverity.ERROR,
                     message,
-                    CommandInfo(command="In-memory revocation", output=str(e), exit_code=1, action="REVOKE_CERT_ENHANCED")
+                    CommandInfo(command="Database revocation", output=str(e), exit_code=1, action="REVOKE_CERT_ENHANCED")
                 )
                 
                 return EnhancedRevocationResult(
@@ -937,36 +1043,33 @@ WantedBy=timers.target""",
     def get_certificate_detail(self, cert_id: str, trace_id: str = None):
         """Get detailed information about a specific certificate"""
         try:
-            # Find the certificate in our in-memory store
-            for cert in self._signed_certificates:
-                if cert.id == cert_id:
-                    # Check if this certificate has been revoked and get revocation info
-                    revocation_reason = None
-                    revocation_date = None
-                    
-                    # For now, we'll check if the status is revoked and provide default values
-                    # In a real implementation, you'd store this information when revoking
-                    if cert.status == 'revoked':
-                        revocation_reason = 'superseded'  # Default reason for now
-                        revocation_date = cert.expiration_date  # Using expiration date as proxy for now
-                    
-                    # Return detailed certificate information
+            if self._db_enabled:
+                # Get certificate from database
+                db_cert = self._logger.db_logger.get_certificate(cert_id)
+                if db_cert:
                     return {
-                        "id": cert.id,
-                        "name": cert.name,
-                        "status": cert.status,
-                        "expirationDate": cert.expiration_date,
+                        "id": db_cert['id'],
+                        "name": db_cert['name'],
+                        "status": db_cert['status'],
+                        "expirationDate": db_cert['expiration_date'],
                         "issuer": "Step-CA Intermediate CA",
-                        "serialNumber": cert.id,  # Using our internal ID as serial number for now
-                        "subjectAlternativeNames": None,
-                        "keyUsage": None,
-                        "extendedKeyUsage": None,
-                        "revocationReason": revocation_reason,
-                        "revocationDate": revocation_date
+                        "serialNumber": db_cert['id'],
+                        "subjectAlternativeNames": db_cert['subject_alternative_names'],
+                        "keyUsage": db_cert['key_usage'],
+                        "extendedKeyUsage": db_cert['extended_key_usage'],
+                        "revocationReason": db_cert['revocation_reason'],
+                        "revocationDate": db_cert['revocation_date']
                     }
-            
-            # Certificate not found
-            return None
+                else:
+                    return None
+            else:
+                # Fallback if database not available
+                self._logger.log(
+                    LogSeverity.WARNING,
+                    "Database not available, cannot retrieve certificate details",
+                    CommandInfo(command="get_certificate_detail", output="Database not available", exit_code=0, action="GET_CERT_DETAIL")
+                )
+                return None
             
         except Exception as e:
             self._logger.log(

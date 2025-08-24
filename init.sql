@@ -1,36 +1,56 @@
--- Database initialization script for Step-CA WebUI
--- Creates the necessary tables for logging and audit trails
+-- Initialize the database
+CREATE DATABASE stepca_webui;
 
--- Create database if it doesn't exist (handled by docker-compose)
--- CREATE DATABASE IF NOT EXISTS stepca_webui;
+-- Connect to the database
+\c stepca_webui;
 
--- Create log_entries table for storing application logs
+-- Create log_entries table
 CREATE TABLE IF NOT EXISTS log_entries (
     id SERIAL PRIMARY KEY,
-    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    severity VARCHAR(10) NOT NULL CHECK (severity IN ('DEBUG', 'INFO', 'WARN', 'ERROR')),
+    timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    severity VARCHAR(20) NOT NULL,
     message TEXT NOT NULL,
-    trace_id UUID NOT NULL,
+    trace_id VARCHAR(255),
     command_info JSONB
 );
 
--- Create indexes for better query performance
+-- Create certificates table for persistent storage
+CREATE TABLE IF NOT EXISTS certificates (
+    id VARCHAR(255) PRIMARY KEY,
+    name VARCHAR(500) NOT NULL,
+    status VARCHAR(50) NOT NULL DEFAULT 'active',
+    expiration_date TIMESTAMP WITH TIME ZONE NOT NULL,
+    certificate_content TEXT NOT NULL,
+    certificate_chain TEXT,
+    private_key TEXT,
+    csr_content TEXT,
+    subject_alternative_names TEXT[],
+    key_usage TEXT[],
+    extended_key_usage TEXT[],
+    revocation_reason VARCHAR(100),
+    revocation_date TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Create indexes for better performance
+CREATE INDEX IF NOT EXISTS idx_certificates_status ON certificates(status);
+CREATE INDEX IF NOT EXISTS idx_certificates_expiration ON certificates(expiration_date);
+CREATE INDEX IF NOT EXISTS idx_certificates_name ON certificates(name);
 CREATE INDEX IF NOT EXISTS idx_log_entries_timestamp ON log_entries(timestamp);
-CREATE INDEX IF NOT EXISTS idx_log_entries_trace_id ON log_entries(trace_id);
 CREATE INDEX IF NOT EXISTS idx_log_entries_severity ON log_entries(severity);
 
--- Create a view for command-only logs
-CREATE OR REPLACE VIEW command_logs AS
-SELECT 
-    id,
-    timestamp,
-    severity,
-    message,
-    trace_id,
-    command_info
-FROM log_entries 
-WHERE command_info IS NOT NULL;
+-- Create function to update updated_at timestamp
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = CURRENT_TIMESTAMP;
+    RETURN NEW;
+END;
+$$ language 'plpgsql';
 
--- Grant permissions (adjust as needed for your setup)
--- GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO stepca_user;
--- GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO stepca_user;
+-- Create trigger to automatically update updated_at
+CREATE TRIGGER update_certificates_updated_at 
+    BEFORE UPDATE ON certificates 
+    FOR EACH ROW 
+    EXECUTE FUNCTION update_updated_at_column();

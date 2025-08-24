@@ -12,6 +12,8 @@ from sqlalchemy import (
     JSON,
     Sequence,
     text,
+    Text,
+    ARRAY,
 )
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
@@ -32,6 +34,26 @@ class LogEntryModel(_Base):
     message = Column(String)
     trace_id = Column(String)
     command_info = Column(JSON)
+
+
+class CertificateModel(_Base):
+    __tablename__ = "certificates"
+
+    id = Column(String, primary_key=True)
+    name = Column(String, nullable=False)
+    status = Column(String, nullable=False, default='active')
+    expiration_date = Column(DateTime(timezone=True), nullable=False)
+    certificate_content = Column(Text, nullable=False)
+    certificate_chain = Column(Text)
+    private_key = Column(Text)
+    csr_content = Column(Text)
+    subject_alternative_names = Column(ARRAY(String))
+    key_usage = Column(ARRAY(String))
+    extended_key_usage = Column(ARRAY(String))
+    revocation_reason = Column(String)
+    revocation_date = Column(DateTime(timezone=True))
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class DbConnectionModel(BaseModel):
@@ -153,3 +175,91 @@ class DBLogger(IDBLogger):
                     ),
                 )
             return None
+
+    def insert_certificate(self, certificate_data: dict) -> bool:
+        """Insert a new certificate into the database"""
+        try:
+            with self.Session() as session:
+                db_cert = CertificateModel(**certificate_data)
+                session.add(db_cert)
+                session.commit()
+                return True
+        except Exception as e:
+            print(f"Error inserting certificate: {e}")
+            return False
+
+    def get_certificate(self, cert_id: str) -> Optional[dict]:
+        """Get a certificate by ID from the database"""
+        try:
+            with self.Session() as session:
+                db_cert = session.query(CertificateModel).filter(CertificateModel.id == cert_id).first()
+                if db_cert:
+                    return {
+                        "id": db_cert.id,
+                        "name": db_cert.name,
+                        "status": db_cert.status,
+                        "expiration_date": db_cert.expiration_date,
+                        "certificate_content": db_cert.certificate_content,
+                        "certificate_chain": db_cert.certificate_chain,
+                        "private_key": db_cert.private_key,
+                        "csr_content": db_cert.csr_content,
+                        "subject_alternative_names": db_cert.subject_alternative_names,
+                        "key_usage": db_cert.key_usage,
+                        "extended_key_usage": db_cert.extended_key_usage,
+                        "revocation_reason": db_cert.revocation_reason,
+                        "revocation_date": db_cert.revocation_date,
+                        "created_at": db_cert.created_at,
+                        "updated_at": db_cert.updated_at
+                    }
+                return None
+        except Exception as e:
+            print(f"Error getting certificate: {e}")
+            return None
+
+    def list_certificates(self) -> List[dict]:
+        """List all certificates from the database"""
+        try:
+            with self.Session() as session:
+                db_certs = session.query(CertificateModel).order_by(CertificateModel.created_at.desc()).all()
+                certificates = []
+                for db_cert in db_certs:
+                    cert = {
+                        "id": db_cert.id,
+                        "name": db_cert.name,
+                        "status": db_cert.status,
+                        "expiration_date": db_cert.expiration_date,
+                        "certificate_content": db_cert.certificate_content,
+                        "certificate_chain": db_cert.certificate_chain,
+                        "private_key": db_cert.private_key,
+                        "csr_content": db_cert.csr_content,
+                        "subject_alternative_names": db_cert.subject_alternative_names,
+                        "key_usage": db_cert.key_usage,
+                        "extended_key_usage": db_cert.extended_key_usage,
+                        "revocation_reason": db_cert.revocation_reason,
+                        "revocation_date": db_cert.revocation_date,
+                        "created_at": db_cert.created_at,
+                        "updated_at": db_cert.updated_at
+                    }
+                    certificates.append(cert)
+                return certificates
+        except Exception as e:
+            print(f"Error listing certificates: {e}")
+            return []
+
+    def update_certificate_status(self, cert_id: str, status: str, revocation_reason: str = None, revocation_date = None) -> bool:
+        """Update certificate status (e.g., to revoked)"""
+        try:
+            with self.Session() as session:
+                db_cert = session.query(CertificateModel).filter(CertificateModel.id == cert_id).first()
+                if db_cert:
+                    db_cert.status = status
+                    if revocation_reason:
+                        db_cert.revocation_reason = revocation_reason
+                    if revocation_date:
+                        db_cert.revocation_date = revocation_date
+                    session.commit()
+                    return True
+                return False
+        except Exception as e:
+            print(f"Error updating certificate status: {e}")
+            return False
