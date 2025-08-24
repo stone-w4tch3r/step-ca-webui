@@ -103,12 +103,12 @@ function updateLegacyDashboard() {
     };
     
     certificates.forEach(cert => {
-        if (cert.not_after) {
-            const expiryDate = new Date(cert.not_after);
+        if (cert.expirationDate) {
+            const expiryDate = new Date(cert.expirationDate);
             if (expiryDate < now) {
                 stats.expired++;
             } else if (expiryDate < sevenDaysFromNow) {
-                stats.expiring++;
+                stats.valid++;
             } else {
                 stats.valid++;
             }
@@ -146,14 +146,14 @@ function updateCertificatesTable() {
         
         return `
             <tr>
-                <td><code>${cert.serial_number || 'N/A'}</code></td>
-                <td>${cert.subject || 'N/A'}</td>
-                <td>${cert.issuer || 'N/A'}</td>
-                <td>${formatDate(cert.not_before)}</td>
-                <td>${formatDate(cert.not_after)}</td>
+                <td><code>${cert.id || 'N/A'}</code></td>
+                <td>${cert.name || 'N/A'}</td>
+                <td>Step-CA Intermediate CA</td>
+                <td>${formatDate(cert.expirationDate)}</td>
+                <td>${formatDate(cert.expirationDate)}</td>
                 <td><span class="${statusClass}">${status}</span></td>
                 <td>
-                    <button class="btn btn-sm btn-ghost" onclick="viewCertificate('${cert.serial_number}')">
+                    <button class="btn btn-sm btn-ghost" onclick="viewCertificate('${cert.id}')">
                         View
                     </button>
                 </td>
@@ -163,10 +163,10 @@ function updateCertificatesTable() {
 }
 
 function getCertificateStatus(cert) {
-    if (!cert.not_after) return 'Unknown';
+    if (!cert.expirationDate) return 'Unknown';
     
     const now = new Date();
-    const expiryDate = new Date(cert.not_after);
+    const expiryDate = new Date(cert.expirationDate);
     const sevenDaysFromNow = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
     
     if (expiryDate < now) return 'Expired';
