@@ -705,3 +705,227 @@ components:
                 - msg
                 - type
             title: ValidationError
+
+        CertificateDetailDTO:
+            properties:
+                id:
+                    type: string
+                    title: ID
+                name:
+                    type: string
+                    title: Name
+                status:
+                    type: string
+                    title: Status
+                expiration_date:
+                    type: string
+                    format: date-time
+                    title: Expiration Date
+                certificate_content:
+                    type: string
+                    title: Certificate Content
+                certificate_chain:
+                    type: string
+                    title: Certificate Chain
+                private_key:
+                    type: string
+                    title: Private Key
+                revocation_reason:
+                    anyOf:
+                        - type: string
+                        - type: 'null'
+                    title: Revocation Reason
+                revocation_date:
+                    anyOf:
+                        - type: string
+                        format: date-time
+                        - type: 'null'
+                    title: Revocation Date
+            type: object
+            required:
+                - id
+                - name
+                - status
+                - expiration_date
+                - certificate_content
+            title: CertificateDetailDTO
+
+        EABCredentialsDTO:
+            properties:
+                kid:
+                    type: string
+                    title: Key ID
+                hmacKey:
+                    type: string
+                    title: HMAC Key
+                createdAt:
+                    type: string
+                    format: date-time
+                    title: Created At
+                description:
+                    anyOf:
+                        - type: string
+                        - type: 'null'
+                    title: Description
+            type: object
+            required:
+                - kid
+                - hmacKey
+                - createdAt
+            title: EABCredentialsDTO
+
+        CertificateRenewalDTO:
+            properties:
+                id:
+                    type: integer
+                    title: ID
+                certificate_id:
+                    type: string
+                    title: Certificate ID
+                renewal_date:
+                    type: string
+                    format: date-time
+                    title: Renewal Date
+                previous_expiry:
+                    type: string
+                    format: date-time
+                    title: Previous Expiry
+                new_expiry:
+                    type: string
+                    format: date-time
+                    title: New Expiry
+                renewal_duration:
+                    anyOf:
+                        - type: integer
+                        - type: 'null'
+                    title: Renewal Duration
+                renewal_method:
+                    type: string
+                    title: Renewal Method
+                renewal_status:
+                    type: string
+                    title: Renewal Status
+                renewal_command:
+                    anyOf:
+                        - type: string
+                        - type: 'null'
+                    title: Renewal Command
+                renewal_output:
+                    anyOf:
+                        - type: string
+                        - type: 'null'
+                    title: Renewal Output
+                error_message:
+                    anyOf:
+                        - type: string
+                        - type: 'null'
+                    title: Error Message
+                renewed_by:
+                    anyOf:
+                        - type: string
+                        - type: 'null'
+                    title: Renewed By
+                trace_id:
+                    anyOf:
+                        - type: string
+                        - type: 'null'
+                    title: Trace ID
+                created_at:
+                    type: string
+                    format: date-time
+                    title: Created At
+                updated_at:
+                    type: string
+                    format: date-time
+                    title: Updated At
+            type: object
+            required:
+                - id
+                - certificate_id
+                - renewal_date
+                - previous_expiry
+                - new_expiry
+                - renewal_method
+                - renewal_status
+                - created_at
+                - updated_at
+            title: CertificateRenewalDTO
+
+        ExpiringCertificateDTO:
+            properties:
+                id:
+                    type: string
+                    title: ID
+                name:
+                    type: string
+                    title: Name
+                expiration_date:
+                    type: string
+                    format: date-time
+                    title: Expiration Date
+                days_until_expiry:
+                    type: integer
+                    title: Days Until Expiry
+                status:
+                    type: string
+                    title: Status
+            type: object
+            required:
+                - id
+                - name
+                - expiration_date
+                - days_until_expiry
+                - status
+            title: ExpiringCertificateDTO
+
+        RenewConfigDTO:
+            properties:
+                renewCommand:
+                    type: string
+                    title: Renew Command
+                systemdService:
+                    type: string
+                    title: Systemd Service
+                systemdTimer:
+                    type: string
+                    title: Systemd Timer
+                cronExample:
+                    type: string
+                    title: Cron Example
+            type: object
+            required:
+                - renewCommand
+                - systemdService
+                - systemdTimer
+                - cronExample
+            title: RenewConfigDTO
+
+        ACMEClientConfigDTO:
+            properties:
+                ca_url:
+                    type: string
+                    title: CA URL
+                acme_directory:
+                    type: string
+                    title: ACME Directory
+                certbot_command:
+                    type: string
+                    title: Certbot Command
+                caddy_config:
+                    type: string
+                    title: Caddy Config
+                traefik_config:
+                    type: string
+                    title: Traefik Config
+                k8s_config:
+                    type: string
+                    title: Kubernetes Config
+            type: object
+            required:
+                - ca_url
+                - acme_directory
+                - certbot_command
+                - caddy_config
+                - traefik_config
+                - k8s_config
+            title: ACMEClientConfigDTO
