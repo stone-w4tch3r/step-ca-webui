@@ -90,6 +90,8 @@ async def login(request: Request):
 @app.get("/auth/callback")
 async def auth_callback(request: Request, code: str, state: str):
     """Handle OAuth2 callback from Authentik"""
+    global user_sessions  # Use global variable
+    
     print(f"🔐 OAuth2 Callback received - Code: {code[:10]}..., State: {state}")
     
     # Validate state parameter
