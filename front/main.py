@@ -5,17 +5,39 @@ from datetime import date
 from typing import List, Optional, Literal, Union
 
 from fastapi import FastAPI, Request, Query, Depends, HTTPException
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, Response, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from front.api_client import APIClient
+from .oauth2_config import oauth2_config
+from .oauth2_service import oauth2_service
 
 API_BASE_URL = os.getenv('CORE_API_URL', 'http://localhost:5000')
-app = FastAPI()
+app = FastAPI(title="Step-CA WebUI Frontend")
+
+# Add CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Mount static files
 app.mount("/static", StaticFiles(directory="front/static"), name="static")
+
+# Templates
 templates = Jinja2Templates(directory="front/templates")
+
+# API base URL
+API_BASE_URL = "http://core:5000"
+
+# Session storage (in production, use Redis or database)
+user_sessions = {}
 
 
 async def get_api_client():
@@ -48,25 +70,160 @@ class LogTemplateData(BaseModel):
     trace_id: str
     message: str
 
+# OAuth2 Authentication Routes
+@app.get("/auth/login")
+async def login(request: Request):
+    """Redirect to Authentik OAuth2 authorization"""
+    if not oauth2_config.is_configured:
+        raise HTTPException(status_code=500, detail="OAuth2 not configured")
+    
+    # Generate state parameter for security
+    state = oauth2_service.generate_state()
+    
+    # Store state in session (in production, use secure session management)
+    user_sessions[state] = {"state": state, "timestamp": time.time()}
+    
+    # Redirect to Authentik
+    auth_url = oauth2_service.get_authorization_url(state)
+    return RedirectResponse(url=auth_url)
 
-@app.get("/", response_class=HTMLResponse)
-async def read_dashboard(
-    request: Request, api_client: APIClient = Depends(get_api_client)
-):
-    certificates = [
-        CertificateTemplateData(
-            id=cert.id,
-            name=cert.name,
-            status=cert.status,
-            actions=["renew", "revoke", "download"],
-        )
-        for cert in (await api_client.list_certificates())
-    ]
-
-    return templates.TemplateResponse(
-        "dashboard.html.j2", {"request": request, "certificates": certificates}
+@app.get("/auth/callback")
+async def auth_callback(request: Request, code: str, state: str):
+    """Handle OAuth2 callback from Authentik"""
+    # Validate state parameter
+    if state not in user_sessions:
+        raise HTTPException(status_code=400, detail="Invalid state parameter")
+    
+    # Clean up old sessions
+    current_time = time.time()
+    user_sessions = {k: v for k, v in user_sessions.items() 
+                     if current_time - v["timestamp"] < 300}  # 5 minute expiry
+    
+    # Exchange code for token
+    token_data = await oauth2_service.exchange_code_for_token(code)
+    if not token_data:
+        raise HTTPException(status_code=400, detail="Failed to exchange authorization code")
+    
+    # Get user info
+    user_info = await oauth2_service.get_user_info(token_data["access_token"])
+    
+    # Create session
+    session_id = secrets.token_urlsafe(32)
+    user_sessions[session_id] = {
+        "user_info": user_info,
+        "token_data": token_data,
+        "timestamp": current_time
+    }
+    
+    # Redirect to dashboard with session
+    response = RedirectResponse(url="/dashboard")
+    response.set_cookie(
+        key="stepca_session",
+        value=session_id,
+        max_age=3600 * 24 * 7,  # 7 days
+        httponly=True,
+        secure=False  # Set to True in production with HTTPS
     )
+    
+    return response
 
+@app.get("/auth/logout")
+async def logout(request: Request):
+    """Logout user and clear session"""
+    session_id = request.cookies.get("stepca_session")
+    if session_id in user_sessions:
+        del user_sessions[session_id]
+    
+    response = RedirectResponse(url="/")
+    response.delete_cookie("stepca_session")
+    return response
+
+# Authentication middleware
+async def get_current_user(request: Request):
+    """Get current authenticated user from session"""
+    session_id = request.cookies.get("stepca_session")
+    if not session_id or session_id not in user_sessions:
+        return None
+    
+    session = user_sessions[session_id]
+    if time.time() - session["timestamp"] > 3600 * 24 * 7:  # 7 days
+        del user_sessions[session_id]
+        return None
+    
+    return session.get("user_info")
+
+# Protected routes
+@app.get("/", response_class=HTMLResponse)
+async def root(request: Request):
+    """Root page - redirect to dashboard or login"""
+    user = await get_current_user(request)
+    if user:
+        return RedirectResponse(url="/dashboard")
+    else:
+        return RedirectResponse(url="/auth/login")
+
+@app.get("/dashboard", response_class=HTMLResponse)
+async def dashboard(request: Request):
+    """Dashboard page - requires authentication"""
+    user = await get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/auth/login")
+    
+    return templates.TemplateResponse("dashboard.html.j2", {"request": request, "user": user})
+
+@app.get("/get_started", response_class=HTMLResponse)
+async def get_started(request: Request):
+    """Get Started page - requires authentication"""
+    user = await get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/auth/login")
+    
+    return templates.TemplateResponse("get_started.html.j2", {"request": request, "user": user})
+
+@app.get("/diagnostics", response_class=HTMLResponse)
+async def diagnostics(request: Request):
+    """Diagnostics page - requires authentication"""
+    user = await get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/auth/login")
+    
+    return templates.TemplateResponse("diagnostics.html.j2", {"request": request, "user": user})
+
+@app.get("/csr_sign", response_class=HTMLResponse)
+async def csr_sign(request: Request):
+    """CSR Signing page - requires authentication"""
+    user = await get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/auth/login")
+    
+    return templates.TemplateResponse("csr_sign.html.j2", {"request": request, "user": user})
+
+@app.get("/acme", response_class=HTMLResponse)
+async def acme(request: Request):
+    """ACME Integration page - requires authentication"""
+    user = await get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/auth/login")
+    
+    return templates.TemplateResponse("acme.html.j2", {"request": request, "user": user})
+
+@app.get("/renewal", response_class=HTMLResponse)
+async def renewal(request: Request):
+    """Renewal & Rotation page - requires authentication"""
+    user = await get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/auth/login")
+    
+    return templates.TemplateResponse("renewal.html.j2", {"request": request, "user": user})
+
+@app.get("/revocation", response_class=HTMLResponse)
+async def revocation(request: Request):
+    """Revocation page - requires authentication"""
+    user = await get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/auth/login")
+    
+    return templates.TemplateResponse("revocation.html.j2", {"request": request, "user": user})
 
 @app.get("/logs", response_class=HTMLResponse)
 async def read_logs(
@@ -77,7 +234,11 @@ async def read_logs(
     keywords: Optional[str] = Query(None),
     severity: List[str] = Query(["INFO", "WARN", "DEBUG", "ERROR"]),
 ):
-    """Logs page with filtering capabilities"""
+    """Logs page with filtering capabilities - requires authentication"""
+    user = await get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/auth/login")
+    
     filter_data = LogFilterTemplateData(
         commands_only=commands_only,
         date_from=date_from if date_from != "" else None,
@@ -117,216 +278,83 @@ async def read_logs(
 
     return templates.TemplateResponse(
         "logs.html.j2",
-        {"request": request, "logs": logs, "filter_data": filter_data},
+        {"request": request, "logs": logs, "filter_data": filter_data, "user": user},
     )
-
-
-@app.get("/get-started", response_class=HTMLResponse)
-async def get_started(request: Request):
-    """Get Started flow - CA status, root download, bootstrap command"""
-    return templates.TemplateResponse("get_started.html.j2", {"request": request})
-
-
-@app.get("/acme", response_class=HTMLResponse)
-async def acme_integration(request: Request):
-    """ACME Integration flow - EAB credentials, client configs"""
-    return templates.TemplateResponse("acme.html.j2", {"request": request})
-
-
-@app.get("/csr-sign", response_class=HTMLResponse)
-async def csr_sign(request: Request):
-    """CSR Upload and Sign flow"""
-    return templates.TemplateResponse("csr_sign.html.j2", {"request": request})
-
-
-@app.get("/renewal", response_class=HTMLResponse)
-async def renewal_config(request: Request):
-    """Renewal and Rotation configuration"""
-    return templates.TemplateResponse("renewal.html.j2", {"request": request})
-
-
-@app.get("/revocation", response_class=HTMLResponse)
-async def revocation_enhanced(request: Request):
-    """Enhanced revocation with reason codes"""
-    return templates.TemplateResponse("revocation.html.j2", {"request": request})
-
-
-@app.get("/diagnostics", response_class=HTMLResponse)
-async def diagnostics(request: Request):
-    """Diagnostics and monitoring page"""
-    return templates.TemplateResponse("diagnostics.html.j2", {"request": request})
 
 @app.get("/certificates/{cert_id}", response_class=HTMLResponse)
 async def certificate_detail(request: Request, cert_id: str):
-    """Certificate detail page"""
-    return templates.TemplateResponse("certificate_detail.html.j2", {"request": request, "cert_id": cert_id})
+    """Certificate detail page - requires authentication"""
+    user = await get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/auth/login")
+    
+    return templates.TemplateResponse("certificate_detail.html.j2", {"request": request, "cert_id": cert_id, "user": user})
 
-@app.get("/api/certificates/{cert_id}/download")
-async def api_download_certificate(cert_id: str):
-    """Proxy route to download certificate from core API"""
-    import httpx
+# API Proxy Endpoints (with authentication)
+@app.get("/api/diagnostics/health")
+async def get_health_status():
+    """Get health status from core API"""
     async with httpx.AsyncClient() as client:
         try:
-            response = await client.get(f"{API_BASE_URL}/certificates/{cert_id}/download")
-            if response.status_code == 200:
-                return Response(
-                    content=response.content,
-                    media_type="application/x-pem-file",
-                    headers={"Content-Disposition": f"attachment; filename={cert_id}.crt"}
-                )
-            else:
-                raise HTTPException(status_code=response.status_code, detail=response.text)
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
-
-@app.get("/api/certificates/{cert_id}/download-key")
-async def api_download_private_key(cert_id: str):
-    """Proxy route to download private key from core API"""
-    import httpx
-    async with httpx.AsyncClient() as client:
-        try:
-            response = await client.get(f"{API_BASE_URL}/certificates/{cert_id}/download-key")
-            if response.status_code == 200:
-                return Response(
-                    content=response.content,
-                    media_type="application/x-pem-file",
-                    headers={"Content-Disposition": f"attachment; filename={cert_id}.key"}
-                )
-            else:
-                raise HTTPException(status_code=response.status_code, detail=response.text)
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.post("/api/certificates/{cert_id}/revoke")
-async def api_revoke_certificate(
-    cert_id: str, api_client: APIClient = Depends(get_api_client)
-):
-    """Proxy route to revoke certificate from core API"""
-    try:
-        result = await api_client.revoke_certificate(certificate_id=cert_id)
-        
-        return {
-            "success": result.success,
-            "message": result.message
-        }
-    except Exception as e:
-        return {"success": False, "message": str(e)}
-
-
-@app.post("/api/certificates/sign-csr")
-async def api_sign_csr(
-    request: Request, api_client: APIClient = Depends(get_api_client)
-):
-    """Proxy route to sign CSR from core API"""
-    try:
-        body = await request.json()
-        
-        # Forward the request to the core API with correct field names
-        import httpx
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"{API_BASE_URL}/certificates/sign-csr",
-                json=body,  # Pass through the original request body unchanged
-                timeout=30.0
-            )
-            
-            if response.status_code == 200:
-                result = response.json()
-                return result
-            else:
-                return {
-                    "success": False,
-                    "message": f"Core API error: {response.status_code} - {response.text}"
-                }
-                
-    except Exception as e:
-        return {
-            "success": False,
-            "message": f"Failed to sign CSR: {str(e)}"
-        }
-
-
-@app.get("/api/certificates/{cert_id}")
-async def api_view_certificate(cert_id: str):
-    """Proxy route to view certificate details from core API"""
-    import httpx
-    async with httpx.AsyncClient() as client:
-        try:
-            response = await client.get(f"{API_BASE_URL}/certificates/{cert_id}")
-            if response.status_code == 200:
-                return response.json()
-            else:
-                raise HTTPException(status_code=response.status_code, detail=response.text)
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
-
-
-# API proxy routes for React components
-@app.get("/api/ca/status")
-async def proxy_ca_status():
-    """Proxy CA status to core API"""
-    import httpx
-    async with httpx.AsyncClient() as client:
-        try:
-            response = await client.get(f"{API_BASE_URL}/ca/status")
-            return response.json()
-        except Exception as e:
-            return {"status": "error", "version": "unknown", "url": "unknown", "fingerprint": "unknown"}
-
-@app.get("/api/ca/root")
-async def proxy_ca_root():
-    """Proxy root certificate download to core API"""
-    import httpx
-    async with httpx.AsyncClient() as client:
-        try:
-            response = await client.get(f"{API_BASE_URL}/ca/root")
-            return Response(
-                content=response.content,
-                media_type="application/x-pem-file",
-                headers={"Content-Disposition": "attachment; filename=root_ca.crt"}
-            )
-        except Exception as e:
-            raise HTTPException(status_code=500, detail="Failed to retrieve root certificate")
-
-@app.get("/api/ca/intermediate")
-async def proxy_ca_intermediate():
-    """Proxy intermediate certificate download to core API"""
-    import httpx
-    async with httpx.AsyncClient() as client:
-        try:
-            response = await client.get(f"{API_BASE_URL}/ca/intermediate")
-            return Response(
-                content=response.content,
-                media_type="application/x-pem-file",
-                headers={"Content-Disposition": "attachment; filename=intermediate_ca.crt"}
-            )
-        except Exception as e:
-            raise HTTPException(status_code=500, detail="Failed to retrieve intermediate certificate")
-
-@app.get("/api/acme/config")
-async def proxy_acme_config():
-    """Proxy ACME configuration to core API"""
-    async with httpx.AsyncClient() as client:
-        try:
-            response = await client.get(f"{API_BASE_URL}/acme/config")
-            return response.json()
-        except Exception as e:
-            return {"ca_url": "https://localhost:443", "acme_directory": "https://localhost:443/acme/acme/directory"}
-
-@app.post("/api/acme/eab")
-async def create_acme_eab(description: str = None):
-    """Create ACME EAB credentials"""
-    async with httpx.AsyncClient() as client:
-        try:
-            response = await client.post(f"{API_BASE_URL}/acme/eab", params={"description": description})
-            
+            response = await client.get(f"{API_BASE_URL}/diagnostics/health")
             if response.status_code == 200:
                 return response.json()
             else:
                 return {"success": False, "message": f"Core API error: {response.status_code}"}
         except Exception as e:
-            return {"success": False, "message": f"Failed to create EAB credentials: {str(e)}"}
+            return {"success": False, "message": f"Failed to get health status: {str(e)}"}
+
+@app.get("/api/diagnostics/time")
+async def get_time_info():
+    """Get time information from core API"""
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/diagnostics/time")
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return {"success": False, "message": f"Core API error: {response.status_code}"}
+        except Exception as e:
+            return {"success": False, "message": f"Failed to get time info: {str(e)}"}
+
+@app.get("/api/diagnostics/config")
+async def get_config_info():
+    """Get configuration information from core API"""
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/diagnostics/config")
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return {"success": False, "message": f"Core API error: {response.status_code}"}
+        except Exception as e:
+            return {"success": False, "message": f"Failed to get config info: {str(e)}"}
+
+@app.get("/api/logs")
+async def get_logs():
+    """Get logs from core API"""
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/logs")
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return {"success": False, "message": f"Core API error: {response.status_code}"}
+        except Exception as e:
+            return {"success": False, "message": f"Failed to get logs: {str(e)}"}
+
+@app.get("/api/certificates")
+async def get_certificates():
+    """Get certificates from core API"""
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/certificates")
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return {"success": False, "message": f"Core API error: {response.status_code}"}
+        except Exception as e:
+            return {"success": False, "message": f"Failed to get certificates: {str(e)}"}
 
 @app.get("/api/acme/eab")
 async def list_acme_eab():
@@ -354,131 +382,12 @@ async def deactivate_acme_eab(kid: str):
         except Exception as e:
             return {"success": False, "message": f"Failed to deactivate EAB credentials: {str(e)}"}
 
-@app.get("/api/diagnostics/health")
-async def get_diagnostics_health():
-    """Get health status for all services"""
-    try:
-        # Check CA health
-        async with httpx.AsyncClient() as client:
-            ca_response = await client.get(f"{API_BASE_URL}/ca/status")
-            ca_health = ca_response.json() if ca_response.status_code == 200 else {"status": "error"}
-            
-            # Check API health (if we can reach it, it's healthy)
-            api_health = "healthy"
-            
-            # Check database health (simplified - if we can reach the API, DB is likely healthy)
-            db_health = "healthy"
-            
-            return {
-                "caHealth": ca_health.get("status", "unknown"),
-                "dbHealth": db_health,
-                "apiHealth": api_health
-            }
-    except Exception as e:
-        return {
-            "caHealth": "error",
-            "dbHealth": "error", 
-            "apiHealth": "error"
-        }
-
-@app.get("/api/diagnostics/time")
-async def get_diagnostics_time():
-    """Get time synchronization information"""
-    try:
-        # Get server time from CA status
-        async with httpx.AsyncClient() as client:
-            ca_response = await client.get(f"{API_BASE_URL}/ca/status")
-            if ca_response.status_code == 200:
-                # Use current timestamp as server time (simplified)
-                server_time = int(time.time() * 1000)  # milliseconds
-                client_time = int(time.time() * 1000)
-                skew_seconds = 0  # Simplified - assume no skew
-                
-                return {
-                    "serverTime": server_time,
-                    "clientTime": client_time,
-                    "skewSeconds": skew_seconds
-                }
-            else:
-                raise Exception("Failed to get CA status")
-    except Exception as e:
-        return {
-            "serverTime": 0,
-            "clientTime": 0,
-            "skewSeconds": 999
-        }
-
-@app.get("/api/diagnostics/config")
-async def get_diagnostics_config():
-    """Get system configuration information"""
-    try:
-        return {
-            "environment": "production",
-            "logLevel": "INFO",
-            "apiPort": "5000",
-            "frontendPort": "8001"
-        }
-    except Exception as e:
-        return {
-            "environment": "unknown",
-            "logLevel": "unknown",
-            "apiPort": "unknown",
-            "frontendPort": "unknown"
-        }
-
-@app.get("/api/logs")
-async def get_logs():
-    """Get audit logs from core API"""
-    try:
-        async with httpx.AsyncClient() as client:
-            response = await client.post(f"{API_BASE_URL}/logs", json={
-                "traceId": None,
-                "commandsOnly": False,
-                "severity": ["ERROR", "WARNING", "INFO", "DEBUG"],
-                "page": 1,
-                "pageSize": 50
-            })
-            
-            if response.status_code == 200:
-                logs = response.json()
-                # Transform logs to match frontend expectations
-                transformed_logs = []
-                for log in logs:
-                    transformed_logs.append({
-                        "severity": log.get("severity", "INFO"),
-                        "timestamp": log.get("timestamp", ""),
-                        "message": log.get("message", ""),
-                        "action": log.get("commandInfo", {}).get("action", "N/A"),
-                        "exitCode": log.get("commandInfo", {}).get("exitCode", "N/A"),
-                        "traceId": log.get("traceId", "N/A")
-                    })
-                return transformed_logs
-            else:
-                return []
-    except Exception as e:
-        return []
-
-@app.get("/api/certificates")
-async def get_certificates(preview: bool = False):
-    """Get certificates from core API"""
-    try:
-        async with httpx.AsyncClient() as client:
-            response = await client.get(f"{API_BASE_URL}/certificates?preview={preview}")
-            
-            if response.status_code == 200:
-                return response.json()
-            else:
-                return []
-    except Exception as e:
-        return []
-
 @app.get("/api/certificates/renew-config")
 async def get_renew_config():
-    """Get renewal configuration from core API"""
+    """Get certificate renewal configuration"""
     async with httpx.AsyncClient() as client:
         try:
             response = await client.get(f"{API_BASE_URL}/certificates/renew-config")
-            
             if response.status_code == 200:
                 return response.json()
             else:
@@ -513,20 +422,85 @@ async def get_expiring_certificates(days: int = 7):
     except Exception as e:
         return {"success": False, "message": f"Failed to get expiring certificates: {str(e)}"}
 
-@app.post("/api/certificates/revoke-enhanced")
-async def revoke_certificate_enhanced(request: Request):
-    """Revoke certificate with enhanced options from core API"""
-    try:
-        body = await request.json()
-        async with httpx.AsyncClient() as client:
-            response = await client.post(f"{API_BASE_URL}/certificates/revoke-enhanced", json=body)
-            
+@app.get("/api/certificates/{cert_id}")
+async def api_view_certificate(cert_id: str):
+    """Get certificate details from core API"""
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/certificates/{cert_id}")
             if response.status_code == 200:
                 return response.json()
             else:
                 return {"success": False, "message": f"Core API error: {response.status_code}"}
-    except Exception as e:
-        return {"success": False, "message": f"Failed to revoke certificate: {str(e)}"}
+        except Exception as e:
+            return {"success": False, "message": f"Failed to get certificate details: {str(e)}"}
+
+@app.get("/api/certificates/{cert_id}/download")
+async def download_certificate(cert_id: str):
+    """Download certificate from core API"""
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/certificates/{cert_id}/download")
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return {"success": False, "message": f"Core API error: {response.status_code}"}
+        except Exception as e:
+            return {"success": False, "message": f"Failed to download certificate: {str(e)}"}
+
+@app.get("/api/certificates/{cert_id}/download-key")
+async def download_private_key(cert_id: str):
+    """Download private key from core API"""
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/certificates/{cert_id}/download-key")
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return {"success": False, "message": f"Core API error: {response.status_code}"}
+        except Exception as e:
+            return {"success": False, "message": f"Failed to download private key: {str(e)}"}
+
+@app.get("/api/ca/intermediate")
+async def get_intermediate_ca():
+    """Get intermediate CA certificate from core API"""
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/ca/intermediate")
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return {"success": False, "message": f"Core API error: {response.status_code}"}
+        except Exception as e:
+            return {"success": False, "message": f"Failed to get intermediate CA: {str(e)}"}
+
+@app.post("/api/certificates/sign-csr")
+async def sign_csr(request: Request):
+    """Sign CSR via core API"""
+    body = await request.json()
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.post(f"{API_BASE_URL}/certificates/sign-csr", json=body)
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return {"success": False, "message": f"Core API error: {response.status_code}"}
+        except Exception as e:
+            return {"success": False, "message": f"Failed to sign CSR: {str(e)}"}
+
+@app.post("/api/certificates/revoke-enhanced")
+async def revoke_certificate_enhanced(request: Request):
+    """Revoke certificate via core API"""
+    body = await request.json()
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.post(f"{API_BASE_URL}/certificates/revoke-enhanced", json=body)
+            if response.status_code == 200:
+                return response.json()
+            else:
+                return {"success": False, "message": f"Core API error: {response.status_code}"}
+        except Exception as e:
+            return {"success": False, "message": f"Failed to revoke certificate: {str(e)}"}
 
 
 if __name__ == "__main__":

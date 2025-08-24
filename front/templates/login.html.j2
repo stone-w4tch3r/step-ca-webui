@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - Step-CA WebUI</title>
+    <link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}">
+    <style>
+        .login-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        .login-card {
+            background: white;
+            padding: 2rem;
+            border-radius: 10px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            text-align: center;
+            max-width: 400px;
+            width: 100%;
+        }
+        .login-logo {
+            font-size: 2rem;
+            font-weight: bold;
+            color: #333;
+            margin-bottom: 1rem;
+        }
+        .login-description {
+            color: #666;
+            margin-bottom: 2rem;
+        }
+        .login-button {
+            background: #667eea;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            font-size: 1.1rem;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        .login-button:hover {
+            background: #5a6fd8;
+        }
+        .login-info {
+            margin-top: 2rem;
+            padding: 1rem;
+            background: #f8f9fa;
+            border-radius: 5px;
+            font-size: 0.9rem;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="login-container">
+        <div class="login-card">
+            <div class="login-logo">🔐 Step-CA WebUI</div>
+            <div class="login-description">
+                Secure Certificate Authority Management Interface
+            </div>
+            
+            <button class="login-button" onclick="window.location.href='/auth/login'">
+                Sign in with Authentik
+            </button>
+            
+            <div class="login-info">
+                <strong>Authentication Required</strong><br>
+                This application uses Authentik for secure authentication.<br>
+                Click the button above to sign in with your credentials.
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // Auto-redirect to login after 3 seconds
+        setTimeout(() => {
+            window.location.href = '/auth/login';
+        }, 3000);
+    </script>
+</body>
+</html>
