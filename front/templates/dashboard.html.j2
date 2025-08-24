@@ -108,7 +108,7 @@ function updateLegacyDashboard() {
             if (expiryDate < now) {
                 stats.expired++;
             } else if (expiryDate < sevenDaysFromNow) {
-                stats.valid++;
+                stats.expiring++;
             } else {
                 stats.valid++;
             }
