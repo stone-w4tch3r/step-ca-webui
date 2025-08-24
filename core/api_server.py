@@ -8,6 +8,7 @@ from core.certificate_manager_interface import ICertificateManager
 from core.trace_id_handler import TraceIdHandler
 from shared.api_models import (
     CertificateDTO,
+    CertificateDetailDTO,
     CertificateGenerateRequest,
     CertificateGenerateResult,
     CertificateRenewResult,
@@ -422,6 +423,23 @@ spec:
                 crlUrl=result.crl_url,
                 logEntryId=result.log_entry_id
             )
+
+        @self.App.get(
+            "/certificates/{cert_id}",
+            response_model=CertificateDetailDTO,
+            responses=_default_response,
+        )
+        async def get_certificate_detail(cert_id: str):
+            """Get detailed information about a specific certificate"""
+            try:
+                certificate = self._cert_manager.get_certificate_detail(cert_id)
+                if certificate:
+                    return certificate
+                else:
+                    raise HTTPException(status_code=404, detail="Certificate not found")
+            except Exception as e:
+                self._logger.log(LogSeverity.ERROR, f"Failed to get certificate detail: {str(e)}")
+                raise HTTPException(status_code=500, detail="Failed to retrieve certificate details")
 
     def _setup_handlers(self):
         @self.App.exception_handler(HTTPException)

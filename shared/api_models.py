@@ -145,3 +145,18 @@ class RevocationResult(BaseModel):
     revocationDate: datetime
     crlUrl: Optional[str] = None
     logEntryId: Optional[int] = None
+
+
+class CertificateDetailDTO(BaseModel):
+    """Detailed certificate information"""
+    id: str
+    name: str
+    status: str
+    expirationDate: datetime
+    issuer: str = "Step-CA Intermediate CA"
+    serialNumber: str
+    subjectAlternativeNames: Optional[List[str]] = None
+    keyUsage: Optional[List[str]] = None
+    extendedKeyUsage: Optional[List[str]] = None
+    revocationReason: Optional[str] = None
+    revocationDate: Optional[datetime] = None

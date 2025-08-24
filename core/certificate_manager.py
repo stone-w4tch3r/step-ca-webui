@@ -934,6 +934,38 @@ WantedBy=timers.target""",
             )
             raise e
 
+    def get_certificate_detail(self, cert_id: str, trace_id: str = None):
+        """Get detailed information about a specific certificate"""
+        try:
+            # Find the certificate in our in-memory store
+            for cert in self._signed_certificates:
+                if cert.id == cert_id:
+                    # Return detailed certificate information
+                    return {
+                        "id": cert.id,
+                        "name": cert.name,
+                        "status": cert.status,
+                        "expirationDate": cert.expiration_date,
+                        "issuer": "Step-CA Intermediate CA",
+                        "serialNumber": cert.id,  # Using our internal ID as serial number for now
+                        "subjectAlternativeNames": None,
+                        "keyUsage": None,
+                        "extendedKeyUsage": None,
+                        "revocationReason": None,
+                        "revocationDate": None
+                    }
+            
+            # Certificate not found
+            return None
+            
+        except Exception as e:
+            self._logger.log(
+                LogSeverity.ERROR,
+                f"Failed to get certificate detail: {str(e)}",
+                CommandInfo(command="get_certificate_detail", output=str(e), exit_code=1, action="GET_CERT_DETAIL")
+            )
+            return None
+
 
 class _Commands:
     def __init__(self, step_ca_url: str):

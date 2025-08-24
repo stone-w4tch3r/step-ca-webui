@@ -190,16 +190,18 @@ async def api_sign_csr(
 
 
 @app.get("/api/certificates/{cert_id}")
-async def api_view_certificate(
-    cert_id: str, api_client: APIClient = Depends(get_api_client)
-):
+async def api_view_certificate(cert_id: str):
     """Proxy route to view certificate details from core API"""
-    try:
-        # This would need to be implemented in the API client
-        # For now, return a placeholder
-        return {"id": cert_id, "details": "Certificate details not yet implemented"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    import httpx
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.get(f"{API_BASE_URL}/certificates/{cert_id}")
+            if response.status_code == 200:
+                return response.json()
+            else:
+                raise HTTPException(status_code=response.status_code, detail=response.text)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
 
 
 # API proxy routes for React components

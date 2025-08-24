@@ -1,0 +1,307 @@
+{% extends "base.html.j2" %}
+
+{% block title %}Certificate Details - Step-CA WebUI{% endblock %}
+
+{% block content %}
+<div class="main-container">
+    <div class="page-header">
+        <h1 class="main-header">Certificate Details</h1>
+        <div class="breadcrumb">
+            <a href="/dashboard">Dashboard</a> &gt; Certificate Details
+        </div>
+    </div>
+
+    <div class="main-container-content">
+        <!-- Certificate Information -->
+        <div class="certificate-info-section">
+            <h2>Certificate Information</h2>
+            <div id="certificate-details" class="certificate-details">
+                <div class="loading">Loading certificate details...</div>
+            </div>
+        </div>
+
+        <!-- Certificate Actions -->
+        <div class="certificate-actions-section">
+            <h2>Actions</h2>
+            <div class="action-buttons">
+                <button class="btn btn-primary" onclick="downloadCertificate()">Download Certificate</button>
+                <button class="btn btn-secondary" onclick="downloadPrivateKey()">Download Private Key</button>
+                <button class="btn btn-ghost" onclick="goBack()">Back to Dashboard</button>
+            </div>
+        </div>
+
+        <!-- Certificate Status -->
+        <div class="certificate-status-section">
+            <h2>Status Information</h2>
+            <div id="status-details" class="status-details">
+                <!-- Status details will be populated by JavaScript -->
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.page-header {
+    margin-bottom: 30px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.breadcrumb {
+    margin-top: 10px;
+    color: var(--color-text-secondary);
+    font-size: 0.9em;
+}
+
+.breadcrumb a {
+    color: var(--color-primary);
+    text-decoration: none;
+}
+
+.breadcrumb a:hover {
+    text-decoration: underline;
+}
+
+.certificate-info-section, .certificate-actions-section, .certificate-status-section {
+    margin-bottom: 30px;
+    padding: 20px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+}
+
+.certificate-details {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 20px;
+}
+
+.detail-item {
+    padding: 15px;
+    background-color: var(--color-bg-textfield);
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+}
+
+.detail-item h4 {
+    margin: 0 0 10px 0;
+    color: var(--color-primary);
+    font-size: 0.9em;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.detail-value {
+    font-size: 1.1em;
+    color: var(--color-text-main);
+    word-break: break-word;
+}
+
+.action-buttons {
+    display: flex;
+    gap: 15px;
+    flex-wrap: wrap;
+}
+
+.status-details {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 15px;
+}
+
+.status-item {
+    padding: 15px;
+    background-color: var(--color-bg-textfield);
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    text-align: center;
+}
+
+.status-value {
+    font-size: 1.5em;
+    font-weight: bold;
+    margin: 10px 0;
+}
+
+.status-label {
+    color: var(--color-text-secondary);
+    font-size: 0.9em;
+}
+
+.loading {
+    text-align: center;
+    padding: 40px;
+    color: var(--color-text-secondary);
+    font-style: italic;
+}
+
+.error {
+    color: var(--color-red);
+    text-align: center;
+    padding: 20px;
+}
+
+@media (max-width: 768px) {
+    .certificate-details, .status-details {
+        grid-template-columns: 1fr;
+    }
+    
+    .action-buttons {
+        flex-direction: column;
+    }
+}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // Extract certificate ID from URL
+    const pathParts = window.location.pathname.split('/');
+    const certId = pathParts[pathParts.length - 1];
+    
+    if (certId) {
+        loadCertificateDetails(certId);
+    } else {
+        showError('No certificate ID provided');
+    }
+});
+
+async function loadCertificateDetails(certId) {
+    try {
+        const response = await fetch(`/api/certificates/${certId}`);
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
+        const certificate = await response.json();
+        displayCertificateDetails(certificate);
+        
+    } catch (error) {
+        console.error('Error loading certificate details:', error);
+        showError('Failed to load certificate details: ' + error.message);
+    }
+}
+
+function displayCertificateDetails(certificate) {
+    const detailsContainer = document.getElementById('certificate-details');
+    const statusContainer = document.getElementById('status-details');
+    
+    // Display certificate details
+    detailsContainer.innerHTML = `
+        <div class="detail-item">
+            <h4>Serial Number</h4>
+            <div class="detail-value">${certificate.serialNumber || certificate.id}</div>
+        </div>
+        <div class="detail-item">
+            <h4>Subject</h4>
+            <div class="detail-value">${certificate.name || 'N/A'}</div>
+        </div>
+        <div class="detail-item">
+            <h4>Issuer</h4>
+            <div class="detail-value">${certificate.issuer || 'N/A'}</div>
+        </div>
+        <div class="detail-item">
+            <h4>Status</h4>
+            <div class="detail-value">${certificate.status || 'N/A'}</div>
+        </div>
+        <div class="detail-item">
+            <h4>Expiration Date</h4>
+            <div class="detail-value">${formatDate(certificate.expirationDate)}</div>
+        </div>
+        <div class="detail-item">
+            <h4>Subject Alternative Names</h4>
+            <div class="detail-value">${certificate.subjectAlternativeNames ? certificate.subjectAlternativeNames.join(', ') : 'None'}</div>
+        </div>
+    `;
+    
+    // Display status details
+    statusContainer.innerHTML = `
+        <div class="status-item">
+            <div class="status-label">Certificate Status</div>
+            <div class="status-value ${getStatusClass(certificate.status)}">${certificate.status || 'Unknown'}</div>
+        </div>
+        <div class="status-item">
+            <div class="status-label">Days Until Expiry</div>
+            <div class="status-value">${getDaysUntilExpiry(certificate.expirationDate)}</div>
+        </div>
+        <div class="status-item">
+            <div class="status-label">Key Usage</div>
+            <div class="detail-value">${certificate.keyUsage ? certificate.keyUsage.join(', ') : 'Standard'}</div>
+        </div>
+        <div class="status-item">
+            <div class="status-label">Extended Key Usage</div>
+            <div class="detail-value">${certificate.extendedKeyUsage ? certificate.extendedKeyUsage.join(', ') : 'Standard'}</div>
+        </div>
+    `;
+    
+    // Show revocation info if applicable
+    if (certificate.status === 'revoked' && certificate.revocationReason) {
+        statusContainer.innerHTML += `
+            <div class="status-item">
+                <div class="status-label">Revocation Reason</div>
+                <div class="detail-value">${certificate.revocationReason}</div>
+            </div>
+            <div class="status-item">
+                <div class="status-label">Revocation Date</div>
+                <div class="detail-value">${formatDate(certificate.revocationDate)}</div>
+            </div>
+        `;
+    }
+}
+
+function getStatusClass(status) {
+    const statusClasses = {
+        'active': 'success',
+        'valid': 'success',
+        'expired': 'error',
+        'revoked': 'error',
+        'expiring soon': 'warning'
+    };
+    return statusClasses[status?.toLowerCase()] || 'secondary';
+}
+
+function getDaysUntilExpiry(expirationDate) {
+    if (!expirationDate) return 'Unknown';
+    
+    try {
+        const now = new Date();
+        const expiry = new Date(expirationDate);
+        const diffTime = expiry - now;
+        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+        
+        if (diffDays < 0) return 'Expired';
+        if (diffDays === 0) return 'Expires today';
+        if (diffDays === 1) return 'Expires tomorrow';
+        return `${diffDays} days`;
+    } catch {
+        return 'Unknown';
+    }
+}
+
+function formatDate(dateString) {
+    if (!dateString) return 'N/A';
+    try {
+        return new Date(dateString).toLocaleString();
+    } catch {
+        return 'Invalid Date';
+    }
+}
+
+function downloadCertificate() {
+    // This would download the actual certificate file
+    alert('Certificate download functionality not yet implemented');
+}
+
+function downloadPrivateKey() {
+    // This would download the private key file
+    alert('Private key download functionality not yet implemented');
+}
+
+function goBack() {
+    window.location.href = '/dashboard';
+}
+
+function showError(message) {
+    const detailsContainer = document.getElementById('certificate-details');
+    detailsContainer.innerHTML = `<div class="error">${message}</div>`;
+}
+</script>
+{% endblock %}
