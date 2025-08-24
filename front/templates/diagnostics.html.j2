@@ -121,6 +121,16 @@
                 </div>
             </div>
         </div>
+
+        <!-- Debug Information -->
+        <div class="diagnostics-section">
+            <h2>Debug Information</h2>
+            <div id="debug-info" style="background-color: #f5f5f5; padding: 15px; border-radius: 5px; font-family: monospace; font-size: 12px;">
+                <p>JavaScript Status: <span id="js-status">Initializing...</span></p>
+                <p>DOM Ready: <span id="dom-status">Checking...</span></p>
+                <p>API Calls: <span id="api-status">Pending...</span></p>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -162,14 +172,17 @@
 
 .status-healthy {
     color: #4CAF50;
+    font-weight: bold;
 }
 
 .status-unhealthy {
     color: #f44336;
+    font-weight: bold;
 }
 
 .status-warning {
     color: #FF9800;
+    font-weight: bold;
 }
 
 .audit-controls {
@@ -254,23 +267,96 @@
 </style>
 
 <script>
-document.addEventListener('DOMContentLoaded', function() {
-    loadDiagnostics();
-    updateClientTime();
-    
-    document.getElementById('refresh-logs-btn').addEventListener('click', loadAuditLogs);
-    document.getElementById('log-severity-filter').addEventListener('change', loadAuditLogs);
-    document.getElementById('log-action-filter').addEventListener('change', loadAuditLogs);
-    
-    // Update client time every second
-    setInterval(updateClientTime, 1000);
-    
-    // Refresh diagnostics every 30 seconds
-    setInterval(loadDiagnostics, 30000);
+// Global error handler
+window.addEventListener('error', function(e) {
+    console.error('Global error:', e.error);
+    updateDebugInfo('js-status', 'Error: ' + e.error.message);
 });
 
-async function loadDiagnostics() {
-    console.log('Starting to load diagnostics...');
+// DOM ready check
+function checkDOMReady() {
+    const domStatus = document.getElementById('dom-status');
+    if (domStatus) {
+        domStatus.textContent = 'Ready';
+        domStatus.style.color = '#4CAF50';
+    }
+}
+
+// Debug info updater
+function updateDebugInfo(elementId, message) {
+    const element = document.getElementById(elementId);
+    if (element) {
+        element.textContent = message;
+    }
+}
+
+// Safe element getter with error handling
+function safeGetElement(id) {
+    const element = document.getElementById(id);
+    if (!element) {
+        console.error(`Element with id '${id}' not found`);
+        updateDebugInfo('js-status', `Error: Element '${id}' not found`);
+        return null;
+    }
+    return element;
+}
+
+// Safe text content setter
+function safeSetTextContent(id, text) {
+    const element = safeGetElement(id);
+    if (element) {
+        element.textContent = text;
+        return true;
+    }
+    return false;
+}
+
+// Safe class name setter
+function safeSetClassName(id, className) {
+    const element = safeGetElement(id);
+    if (element) {
+        element.className = className;
+        return true;
+    }
+    return false;
+}
+
+// Main initialization
+document.addEventListener('DOMContentLoaded', function() {
+    console.log('DOM Content Loaded');
+    updateDebugInfo('dom-status', 'Ready');
+    updateDebugInfo('js-status', 'Running');
+    
+    // Initialize all functions
+    initializeDiagnostics();
+    
+    // Set up event listeners
+    const refreshBtn = safeGetElement('refresh-logs-btn');
+    if (refreshBtn) {
+        refreshBtn.addEventListener('click', loadAuditLogs);
+    }
+    
+    const severityFilter = safeGetElement('log-severity-filter');
+    if (severityFilter) {
+        severityFilter.addEventListener('change', loadAuditLogs);
+    }
+    
+    const actionFilter = safeGetElement('log-action-filter');
+    if (actionFilter) {
+        actionFilter.addEventListener('change', loadAuditLogs);
+    }
+    
+    // Start timers
+    setInterval(updateClientTime, 1000);
+    setInterval(loadDiagnostics, 30000);
+    
+    console.log('Diagnostics page initialized');
+});
+
+async function initializeDiagnostics() {
+    console.log('Initializing diagnostics...');
+    updateDebugInfo('api-status', 'Starting...');
+    
     try {
         await Promise.all([
             loadHealthStatus(),
@@ -279,9 +365,28 @@ async function loadDiagnostics() {
             loadSystemConfig(),
             loadAuditLogs()
         ]);
+        
+        updateDebugInfo('api-status', 'All APIs loaded successfully');
         console.log('All diagnostics loaded successfully');
     } catch (error) {
-        console.error('Error loading diagnostics:', error);
+        console.error('Error initializing diagnostics:', error);
+        updateDebugInfo('api-status', 'Error: ' + error.message);
+    }
+}
+
+async function loadDiagnostics() {
+    console.log('Refreshing diagnostics...');
+    try {
+        await Promise.all([
+            loadHealthStatus(),
+            loadTimeSync(),
+            loadCAInfo(),
+            loadSystemConfig(),
+            loadAuditLogs()
+        ]);
+        console.log('Diagnostics refreshed successfully');
+    } catch (error) {
+        console.error('Error refreshing diagnostics:', error);
     }
 }
 
@@ -289,59 +394,39 @@ async function loadHealthStatus() {
     try {
         console.log('Loading health status...');
         const response = await fetch('/api/diagnostics/health');
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
         const health = await response.json();
         console.log('Health response:', health);
         
-        // CA Health
-        const caHealthElement = document.getElementById('ca-health');
-        console.log('CA health element:', caHealthElement);
-        if (caHealthElement) {
-            caHealthElement.textContent = health.caHealth;
-            caHealthElement.className = `status-value status-${health.caHealth === 'healthy' ? 'healthy' : 'unhealthy'}`;
+        // Update CA Health
+        if (safeSetTextContent('ca-health', health.caHealth)) {
+            safeSetClassName('ca-health', `status-value status-${health.caHealth === 'healthy' ? 'healthy' : 'unhealthy'}`);
             console.log('Updated CA health to:', health.caHealth);
-        } else {
-            console.error('CA health element not found!');
         }
         
-        // Database Health
-        const dbHealthElement = document.getElementById('db-health');
-        console.log('DB health element:', dbHealthElement);
-        if (dbHealthElement) {
-            dbHealthElement.textContent = health.dbHealth;
-            dbHealthElement.className = `status-value status-${health.dbHealth === 'healthy' ? 'healthy' : 'unhealthy'}`;
+        // Update Database Health
+        if (safeSetTextContent('db-health', health.dbHealth)) {
+            safeSetClassName('db-health', `status-value status-${health.dbHealth === 'healthy' ? 'healthy' : 'unhealthy'}`);
             console.log('Updated DB health to:', health.dbHealth);
-        } else {
-            console.error('DB health element not found!');
         }
         
-        // API Health
-        const apiHealthElement = document.getElementById('api-health');
-        console.log('API health element:', apiHealthElement);
-        if (apiHealthElement) {
-            apiHealthElement.textContent = health.apiHealth;
-            apiHealthElement.className = `status-value status-${health.apiHealth === 'healthy' ? 'healthy' : 'unhealthy'}`;
+        // Update API Health
+        if (safeSetTextContent('api-health', health.apiHealth)) {
+            safeSetClassName('api-health', `status-value status-${health.apiHealth === 'healthy' ? 'healthy' : 'unhealthy'}`);
             console.log('Updated API health to:', health.apiHealth);
-        } else {
-            console.error('API health element not found!');
         }
         
     } catch (error) {
         console.error('Failed to load health status:', error);
-        const caHealthElement = document.getElementById('ca-health');
-        if (caHealthElement) {
-            caHealthElement.textContent = 'Error';
-            caHealthElement.className = 'status-value status-unhealthy';
-        }
-        const dbHealthElement = document.getElementById('db-health');
-        if (dbHealthElement) {
-            dbHealthElement.textContent = 'Error';
-            dbHealthElement.className = 'status-value status-unhealthy';
-        }
-        const apiHealthElement = document.getElementById('api-health');
-        if (apiHealthElement) {
-            apiHealthElement.textContent = 'Error';
-            apiHealthElement.className = 'status-value status-unhealthy';
-        }
+        safeSetTextContent('ca-health', 'Error');
+        safeSetClassName('ca-health', 'status-value status-unhealthy');
+        safeSetTextContent('db-health', 'Error');
+        safeSetClassName('db-health', 'status-value status-unhealthy');
+        safeSetTextContent('api-health', 'Error');
+        safeSetClassName('api-health', 'status-value status-unhealthy');
     }
 }
 
@@ -349,30 +434,37 @@ async function loadTimeSync() {
     try {
         console.log('Loading time sync...');
         const response = await fetch('/api/diagnostics/time');
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
         const timeInfo = await response.json();
         console.log('Time response:', timeInfo);
         
-        const serverTimeElement = document.getElementById('server-time');
-        if (serverTimeElement) {
-            const serverDate = new Date(timeInfo.serverTime);
-            serverTimeElement.textContent = serverDate.toLocaleString();
-            console.log('Updated server time to:', serverDate.toLocaleString());
+        // Update Server Time
+        if (safeGetElement('server-time')) {
+            try {
+                const serverDate = new Date(timeInfo.serverTime);
+                safeSetTextContent('server-time', serverDate.toLocaleString());
+                console.log('Updated server time to:', serverDate.toLocaleString());
+            } catch (dateError) {
+                console.error('Error parsing server time:', dateError);
+                safeSetTextContent('server-time', 'Invalid Date');
+            }
         }
         
-        const timeSkewElement = document.getElementById('time-skew');
-        if (timeSkewElement) {
-            const skew = Math.abs(timeInfo.skewSeconds);
-            timeSkewElement.textContent = `${skew}s`;
-            timeSkewElement.className = `status-value status-${skew > 30 ? 'warning' : 'healthy'}`;
+        // Update Time Skew
+        if (safeGetElement('time-skew')) {
+            const skew = Math.abs(timeInfo.skewSeconds || 0);
+            safeSetTextContent('time-skew', `${skew}s`);
+            safeSetClassName('time-skew', `status-value status-${skew > 30 ? 'warning' : 'healthy'}`);
             console.log('Updated time skew to:', skew);
         }
         
     } catch (error) {
         console.error('Failed to load time sync:', error);
-        const serverTimeElement = document.getElementById('server-time');
-        if (serverTimeElement) serverTimeElement.textContent = 'Error';
-        const timeSkewElement = document.getElementById('time-skew');
-        if (timeSkewElement) timeSkewElement.textContent = 'Error';
+        safeSetTextContent('server-time', 'Error');
+        safeSetTextContent('time-skew', 'Error');
     }
 }
 
@@ -380,43 +472,39 @@ async function loadCAInfo() {
     try {
         console.log('Loading CA info...');
         const response = await fetch('/api/ca/status');
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
         const caStatus = await response.json();
         console.log('CA status response:', caStatus);
         
-        const caUrlElement = document.getElementById('ca-url');
-        if (caUrlElement) {
-            caUrlElement.textContent = caStatus.url;
+        // Update CA URL
+        if (safeSetTextContent('ca-url', caStatus.url || 'Unknown')) {
             console.log('Updated CA URL to:', caStatus.url);
         }
         
-        const caVersionElement = document.getElementById('ca-version');
-        if (caVersionElement) {
-            caVersionElement.textContent = caStatus.version;
+        // Update CA Version
+        if (safeSetTextContent('ca-version', caStatus.version || 'Unknown')) {
             console.log('Updated CA version to:', caStatus.version);
         }
         
-        const caFingerprintElement = document.getElementById('ca-fingerprint');
-        if (caFingerprintElement) {
-            caFingerprintElement.textContent = caStatus.fingerprint;
+        // Update CA Fingerprint
+        if (safeSetTextContent('ca-fingerprint', caStatus.fingerprint || 'Unknown')) {
             console.log('Updated CA fingerprint to:', caStatus.fingerprint);
         }
         
-        const caUptimeElement = document.getElementById('ca-uptime');
-        if (caUptimeElement) {
-            caUptimeElement.textContent = caStatus.uptime || 'Unknown';
+        // Update CA Uptime
+        if (safeSetTextContent('ca-uptime', caStatus.uptime || 'Unknown')) {
             console.log('Updated CA uptime to:', caStatus.uptime || 'Unknown');
         }
         
     } catch (error) {
         console.error('Failed to load CA info:', error);
-        const caUrlElement = document.getElementById('ca-url');
-        if (caUrlElement) caUrlElement.textContent = 'Error';
-        const caVersionElement = document.getElementById('ca-version');
-        if (caVersionElement) caVersionElement.textContent = 'Error';
-        const caFingerprintElement = document.getElementById('ca-fingerprint');
-        if (caFingerprintElement) caFingerprintElement.textContent = 'Error';
-        const caUptimeElement = document.getElementById('ca-uptime');
-        if (caUptimeElement) caUptimeElement.textContent = 'Error';
+        safeSetTextContent('ca-url', 'Error');
+        safeSetTextContent('ca-version', 'Error');
+        safeSetTextContent('ca-fingerprint', 'Error');
+        safeSetTextContent('ca-uptime', 'Error');
     }
 }
 
@@ -424,51 +512,49 @@ async function loadSystemConfig() {
     try {
         console.log('Loading system config...');
         const response = await fetch('/api/diagnostics/config');
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
         const config = await response.json();
         console.log('Config response:', config);
         
-        const environmentElement = document.getElementById('environment');
-        if (environmentElement) {
-            environmentElement.textContent = config.environment || 'production';
+        // Update Environment
+        if (safeSetTextContent('environment', config.environment || 'production')) {
             console.log('Updated environment to:', config.environment || 'production');
         }
         
-        const logLevelElement = document.getElementById('log-level');
-        if (logLevelElement) {
-            logLevelElement.textContent = config.logLevel || 'INFO';
+        // Update Log Level
+        if (safeSetTextContent('log-level', config.logLevel || 'INFO')) {
             console.log('Updated log level to:', config.logLevel || 'INFO');
         }
         
-        const apiPortElement = document.getElementById('api-port');
-        if (apiPortElement) {
-            apiPortElement.textContent = config.apiPort || '5000';
+        // Update API Port
+        if (safeSetTextContent('api-port', config.apiPort || '5000')) {
             console.log('Updated API port to:', config.apiPort || '5000');
         }
         
-        const frontendPortElement = document.getElementById('frontend-port');
-        if (frontendPortElement) {
-            frontendPortElement.textContent = config.frontendPort || '8001';
+        // Update Frontend Port
+        if (safeSetTextContent('frontend-port', config.frontendPort || '8001')) {
             console.log('Updated frontend port to:', config.frontendPort || '8001');
         }
         
     } catch (error) {
         console.error('Failed to load system config:', error);
-        const environmentElement = document.getElementById('environment');
-        if (environmentElement) environmentElement.textContent = 'Error';
-        const logLevelElement = document.getElementById('log-level');
-        if (logLevelElement) logLevelElement.textContent = 'Error';
-        const apiPortElement = document.getElementById('api-port');
-        if (apiPortElement) apiPortElement.textContent = 'Error';
-        const frontendPortElement = document.getElementById('frontend-port');
-        if (frontendPortElement) frontendPortElement.textContent = 'Error';
+        safeSetTextContent('environment', 'Error');
+        safeSetTextContent('log-level', 'Error');
+        safeSetTextContent('api-port', 'Error');
+        safeSetTextContent('frontend-port', 'Error');
     }
 }
 
 async function loadAuditLogs() {
     try {
         console.log('Loading audit logs...');
-        const severityFilterElement = document.getElementById('log-severity-filter');
-        const actionFilterElement = document.getElementById('log-action-filter');
+        
+        const severityFilterElement = safeGetElement('log-severity-filter');
+        const actionFilterElement = safeGetElement('log-action-filter');
+        
         const severityFilter = severityFilterElement ? severityFilterElement.value : '';
         const actionFilter = actionFilterElement ? actionFilterElement.value : '';
         
@@ -478,30 +564,34 @@ async function loadAuditLogs() {
         
         console.log('Fetching logs from:', url);
         const response = await fetch(url);
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
         const logs = await response.json();
         console.log('Logs response:', logs);
         
-        const container = document.getElementById('audit-logs');
+        const container = safeGetElement('audit-logs');
         if (!container) {
             console.error('Audit logs container not found!');
             return;
         }
         
-        if (logs.length === 0) {
+        if (!Array.isArray(logs) || logs.length === 0) {
             container.innerHTML = '<p>No audit logs found.</p>';
             console.log('No audit logs found');
             return;
         }
         
         container.innerHTML = logs.map(log => `
-            <div class="audit-log-entry ${log.severity.toLowerCase()}">
+            <div class="audit-log-entry ${(log.severity || 'INFO').toLowerCase()}">
                 <div class="audit-log-header">
-                    <span class="audit-log-severity">${log.severity}</span>
-                    <span class="audit-log-timestamp">${new Date(log.timestamp).toLocaleString()}</span>
+                    <span class="audit-log-severity">${log.severity || 'INFO'}</span>
+                    <span class="audit-log-timestamp">${new Date(log.timestamp || Date.now()).toLocaleString()}</span>
                 </div>
-                <div class="audit-log-message">${log.message}</div>
+                <div class="audit-log-message">${log.message || 'No message'}</div>
                 <div class="audit-log-details">
-                    Action: ${log.action} | Exit Code: ${log.exitCode} | Trace ID: ${log.traceId || 'N/A'}
+                    Action: ${log.action || 'N/A'} | Exit Code: ${log.exitCode || 'N/A'} | Trace ID: ${log.traceId || 'N/A'}
                 </div>
             </div>
         `).join('');
@@ -509,18 +599,18 @@ async function loadAuditLogs() {
         
     } catch (error) {
         console.error('Failed to load audit logs:', error);
-        const container = document.getElementById('audit-logs');
+        const container = safeGetElement('audit-logs');
         if (container) {
-            container.innerHTML = '<p style="color: var(--color-red);">Failed to load audit logs</p>';
+            container.innerHTML = '<p style="color: #f44336;">Failed to load audit logs: ' + error.message + '</p>';
         }
     }
 }
 
 function updateClientTime() {
-    const clientTimeElement = document.getElementById('client-time');
-    if (clientTimeElement) {
-        clientTimeElement.textContent = new Date().toLocaleString();
-    }
+    safeSetTextContent('client-time', new Date().toLocaleString());
 }
+
+// Check DOM ready status
+checkDOMReady();
 </script>
 {% endblock %}
