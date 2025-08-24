@@ -25,7 +25,13 @@ class OAuth2Service:
     
     async def exchange_code_for_token(self, authorization_code: str) -> Optional[Dict[str, Any]]:
         """Exchange authorization code for access token"""
+        print(f"🔄 Starting token exchange...")
+        print(f"   Client ID: {self.config.client_id}")
+        print(f"   Redirect URI: {self.config.redirect_uri}")
+        print(f"   Token endpoint: {self.config.token_endpoint}")
+        
         if not self.config.is_configured:
+            print(f"❌ OAuth2 not properly configured")
             return None
             
         token_data = {
@@ -36,6 +42,10 @@ class OAuth2Service:
             "redirect_uri": self.config.redirect_uri,
         }
         
+        print(f"📤 Sending token request...")
+        print(f"   Grant type: {token_data['grant_type']}")
+        print(f"   Code length: {len(authorization_code)}")
+        
         async with httpx.AsyncClient() as client:
             try:
                 response = await client.post(
@@ -44,14 +54,23 @@ class OAuth2Service:
                     headers={"Content-Type": "application/x-www-form-urlencoded"}
                 )
                 
+                print(f"📥 Token response received:")
+                print(f"   Status: {response.status_code}")
+                print(f"   Headers: {dict(response.headers)}")
+                print(f"   Body: {response.text[:200]}...")
+                
                 if response.status_code == 200:
-                    return response.json()
+                    token_response = response.json()
+                    print(f"✅ Token exchange successful")
+                    print(f"   Response keys: {list(token_response.keys())}")
+                    return token_response
                 else:
-                    print(f"Token exchange failed: {response.status_code} - {response.text}")
+                    print(f"❌ Token exchange failed: {response.status_code}")
+                    print(f"   Error response: {response.text}")
                     return None
                     
             except Exception as e:
-                print(f"Error exchanging code for token: {e}")
+                print(f"❌ Error during token exchange: {e}")
                 return None
     
     async def get_user_info(self, access_token: str) -> Optional[Dict[str, Any]]:

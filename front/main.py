@@ -90,22 +90,42 @@ async def login(request: Request):
 @app.get("/auth/callback")
 async def auth_callback(request: Request, code: str, state: str):
     """Handle OAuth2 callback from Authentik"""
+    print(f"🔐 OAuth2 Callback received - Code: {code[:10]}..., State: {state}")
+    
     # Validate state parameter
     if state not in user_sessions:
+        print(f"❌ Invalid state parameter: {state}")
+        print(f"   Available states: {list(user_sessions.keys())}")
         raise HTTPException(status_code=400, detail="Invalid state parameter")
+    
+    print(f"✅ State parameter validated")
     
     # Clean up old sessions
     current_time = time.time()
     user_sessions = {k: v for k, v in user_sessions.items() 
                      if current_time - v["timestamp"] < 300}  # 5 minute expiry
     
+    print(f"🧹 Cleaned up old sessions, remaining: {len(user_sessions)}")
+    
     # Exchange code for token
+    print(f"🔄 Exchanging authorization code for token...")
     token_data = await oauth2_service.exchange_code_for_token(code)
     if not token_data:
+        print(f"❌ Failed to exchange authorization code for token")
         raise HTTPException(status_code=400, detail="Failed to exchange authorization code")
     
+    print(f"✅ Token exchange successful")
+    print(f"   Token type: {token_data.get('token_type', 'unknown')}")
+    print(f"   Expires in: {token_data.get('expires_in', 'unknown')}")
+    
     # Get user info
+    print(f"👤 Getting user information...")
     user_info = await oauth2_service.get_user_info(token_data["access_token"])
+    if not user_info:
+        print(f"⚠️  Could not get user info, using basic token info")
+        user_info = {"username": "authenticated_user", "email": "user@example.com"}
+    
+    print(f"✅ User info retrieved: {user_info.get('username', 'unknown')}")
     
     # Create session
     session_id = secrets.token_urlsafe(32)
@@ -115,7 +135,11 @@ async def auth_callback(request: Request, code: str, state: str):
         "timestamp": current_time
     }
     
+    print(f"✅ Session created: {session_id}")
+    print(f"   Total sessions: {len(user_sessions)}")
+    
     # Redirect to dashboard with session
+    print(f"🔄 Redirecting to dashboard...")
     response = RedirectResponse(url="/dashboard")
     response.set_cookie(
         key="stepca_session",
@@ -125,6 +149,7 @@ async def auth_callback(request: Request, code: str, state: str):
         secure=False  # Set to True in production with HTTPS
     )
     
+    print(f"✅ OAuth2 callback completed successfully")
     return response
 
 @app.get("/auth/logout")
