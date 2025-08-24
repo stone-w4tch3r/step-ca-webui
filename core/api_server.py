@@ -268,7 +268,7 @@ class APIServer:
                     fingerprint=fingerprint
                 )
             except Exception as e:
-                self._logger.error(f"Failed to get CA status: {str(e)}")
+                self._logger.log(LogSeverity.ERROR, f"Failed to get CA status: {str(e)}")
                 return CAStatusDTO(
                     status="error",
                     version="unknown",
@@ -287,7 +287,7 @@ class APIServer:
                     headers={"Content-Disposition": "attachment; filename=root_ca.crt"}
                 )
             except Exception as e:
-                self._logger.log_error(f"Failed to get root certificate: {str(e)}")
+                self._logger.log(LogSeverity.ERROR, f"Failed to get root certificate: {str(e)}")
                 raise HTTPException(status_code=500, detail="Failed to retrieve root certificate")
 
         @self.App.get("/acme/config", response_model=ACMEClientConfigDTO)
@@ -330,7 +330,7 @@ spec:
           class: nginx"""
                 )
             except Exception as e:
-                self._logger.error(f"Failed to get ACME config: {str(e)}")
+                self._logger.log(LogSeverity.ERROR, f"Failed to get ACME config: {str(e)}")
                 raise HTTPException(status_code=500, detail="Failed to retrieve ACME configuration")
 
         @self.App.post(
