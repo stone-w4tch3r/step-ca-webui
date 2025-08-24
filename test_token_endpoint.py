@@ -48,7 +48,7 @@ async def test_token_endpoint():
         oauth2_data = {
             "grant_type": "authorization_code",
             "client_id": "JwUWAU6g7FAClIzc1xpB833qHO9aBJk9hvRGWi0c",
-            "client_secret": "QI15VbSYqvpVLJqej4o4JAAsh5kKD2P/ZNBFWBkbjvw",
+            "client_secret": "14zF0SMZZXaKqn7mhpFnCU9bmKXfSUtycMe5BnjBugMxj8fAeGMAucw8UJTVqD013ZWkRRj3yFktzlECLaQT6aE",
             "code": "test_code",
             "redirect_uri": "http://localhost:8001/auth/callback",
         }

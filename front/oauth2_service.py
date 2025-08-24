@@ -27,8 +27,10 @@ class OAuth2Service:
         """Exchange authorization code for access token"""
         print(f"🔄 Starting token exchange...")
         print(f"   Client ID: {self.config.client_id}")
+        print(f"   Client Secret: {self.config.client_secret[:20]}..." if self.config.client_secret else 'Not set')
         print(f"   Redirect URI: {self.config.redirect_uri}")
         print(f"   Token endpoint: {self.config.token_endpoint}")
+        print(f"   Authorization Code: {authorization_code[:10]}...")
         
         if not self.config.is_configured:
             print(f"❌ OAuth2 not properly configured")
@@ -45,19 +47,24 @@ class OAuth2Service:
         print(f"📤 Sending token request...")
         print(f"   Grant type: {token_data['grant_type']}")
         print(f"   Code length: {len(authorization_code)}")
+        print(f"   Full token data: {token_data}")
         
         async with httpx.AsyncClient() as client:
             try:
+                print(f"🌐 Making HTTP POST request to: {self.config.token_endpoint}")
+                print(f"   Headers: {{'Content-Type': 'application/x-www-form-urlencoded'}}")
+                
                 response = await client.post(
                     self.config.token_endpoint,
                     data=token_data,
-                    headers={"Content-Type": "application/x-www-form-urlencoded"}
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                    timeout=30.0
                 )
                 
                 print(f"📥 Token response received:")
                 print(f"   Status: {response.status_code}")
                 print(f"   Headers: {dict(response.headers)}")
-                print(f"   Body: {response.text[:200]}...")
+                print(f"   Body: {response.text}")
                 
                 if response.status_code == 200:
                     token_response = response.json()
@@ -71,6 +78,9 @@ class OAuth2Service:
                     
             except Exception as e:
                 print(f"❌ Error during token exchange: {e}")
+                print(f"   Exception type: {type(e).__name__}")
+                import traceback
+                print(f"   Traceback: {traceback.format_exc()}")
                 return None
     
     async def get_user_info(self, access_token: str) -> Optional[Dict[str, Any]]:
